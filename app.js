@@ -127,7 +127,7 @@ const Demo = {
   pronto() {
     if (this._p) return this._p;
     const carregar = (src) => new Promise((ok, falha) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => falha(new Error('Falha ao carregar a demonstração.')); document.head.appendChild(s); });
-    this._p = carregar('demo/gas-mock.js?v=1.2.0').then(() => carregar('demo/backend.js?v=1.2.0')).then(() => this.semear());
+    this._p = carregar('demo/gas-mock.js?v=1.2.1').then(() => carregar('demo/backend.js?v=1.2.1')).then(() => this.semear());
     return this._p;
   },
   chamar(acao, dados, token) {
