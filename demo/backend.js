@@ -19,7 +19,7 @@
 const APP = {
   NOME: 'PONTE DA RIQUEZA Negócios',
   SLOGAN: 'O teu negócio, o teu controlo, o teu lucro.',
-  VERSAO: '1.1.0',
+  VERSAO: '1.3.0',
   MOEDA: 'MZN',
   SIMBOLO: 'MT',
   FUSO: 'Africa/Maputo'
@@ -48,11 +48,11 @@ const ABA = {
 /** Cabeçalhos de cada aba. A ordem das colunas é usada em todo o código. */
 const CAB = {};
 CAB[ABA.LOJ] = ['ID', 'Nome', 'Telefone', 'Morada', 'Nota Recibo', 'Ativa', 'Criado Em', 'Tipo', 'Cor Principal', 'Cor Destaque', 'Cor Fundo', 'Estilo'];
-CAB[ABA.PRO] = ['ID', 'Loja', 'Nome', 'Apelidos', 'Categoria', 'Custo', 'Preço', 'Preço Revenda', 'Stock', 'Stock Mínimo', 'Com Amigos', 'Stock Total', 'Ativo', 'Criado Em', 'Serviço'];
-CAB[ABA.FOR] = ['ID', 'Loja', 'Fornecedor', 'Telefone', 'Produto', 'Apelidos', 'Preço Fornecedor', 'Meu Preço', 'Lucro Unid.', 'Margem %', 'Ativo', 'Criado Em'];
+CAB[ABA.PRO] = ['ID', 'Loja', 'Nome', 'Apelidos', 'Categoria', 'Custo', 'Preço', 'Preço Revenda', 'Stock', 'Stock Mínimo', 'Com Amigos', 'Stock Total', 'Ativo', 'Criado Em', 'Serviço', 'Cores'];
+CAB[ABA.FOR] = ['ID', 'Loja', 'Fornecedor', 'Telefone', 'Produto', 'Apelidos', 'Preço Fornecedor', 'Meu Preço', 'Lucro Unid.', 'Margem %', 'Ativo', 'Criado Em', 'Cores'];
 CAB[ABA.AMI] = ['ID', 'Loja', 'Amigo', 'Telefone', 'Produto ID', 'Produto', 'Entregue', 'Vendido', 'Devolvido', 'Com o Amigo', 'Preço Combinado', 'Última Atualização', 'Notas'];
 CAB[ABA.VEN] = ['Nº', 'Loja', 'Data', 'Cliente', 'Telefone', 'Subtotal', 'Desconto', 'Total', 'Custo', 'Lucro', 'Pago na Hora', 'Em Falta', 'Conta', 'Vendido Por', 'Estado', 'Notas', 'Origem', 'Criado Em'];
-CAB[ABA.IVE] = ['Nº Venda', 'Loja', 'Data', 'Produto ID', 'Produto', 'Tipo', 'Fornecedor', 'Qtd', 'Preço Unit.', 'Desconto', 'Total', 'Custo Unit.', 'Lucro', 'Estado'];
+CAB[ABA.IVE] = ['Nº Venda', 'Loja', 'Data', 'Produto ID', 'Produto', 'Tipo', 'Fornecedor', 'Qtd', 'Preço Unit.', 'Desconto', 'Total', 'Custo Unit.', 'Lucro', 'Estado', 'Cor'];
 CAB[ABA.COM] = ['Nº', 'Loja', 'Data', 'Fornecedor', 'Total', 'Pago na Hora', 'Em Falta', 'Conta', 'Estado', 'Notas', 'Origem', 'Criado Em'];
 CAB[ABA.ICO] = ['Nº Compra', 'Loja', 'Produto ID', 'Produto', 'Qtd', 'Custo Unit.', 'Total'];
 CAB[ABA.CAI] = ['ID', 'Loja', 'Data', 'Tipo', 'Valor', 'Categoria', 'Conta', 'Conta Destino', 'Descrição', 'Referência', 'Origem', 'Criado Em', 'Impressão', 'Estado'];
@@ -201,13 +201,15 @@ function lerTabela_(nome) {
   const ult = sh.getLastRow();
   if (ult < 2) return [];
   const cab = CAB[nome];
-  const dados = sh.getRange(2, 1, ult - 1, cab.length).getValues();
+  // Se a folha ainda não tem as colunas novas (antes de "Instalar / Reparar"), lê só as que existem.
+  const nCol = Math.min(cab.length, sh.getMaxColumns());
+  const dados = sh.getRange(2, 1, ult - 1, nCol).getValues();
   const out = [];
   for (let i = 0; i < dados.length; i++) {
     const linha = dados[i];
     if (linha[0] === '' || linha[0] === null) continue;
     const o = { _linha: i + 2 };
-    for (let c = 0; c < cab.length; c++) o[cab[c]] = linha[c];
+    for (let c = 0; c < cab.length; c++) o[cab[c]] = c < nCol ? linha[c] : '';
     out.push(o);
   }
   return out;
@@ -292,6 +294,50 @@ function semAcentos_(s) {
 /** Texto seguro para a folha: sem fórmulas e com tamanho limitado. */
 function textoSeguro_(s, max) {
   return String(s === null || s === undefined ? '' : s).replace(/^[=+\-@]+/, '').replace(/\s+/g, ' ').trim().slice(0, max || 120);
+}
+
+/** Nomes de cores comuns (para perceber "vendi 1 banheira rosa"). */
+const CORES_CONHECIDAS = ['rosa', 'azul', 'azul bebe', 'verde', 'amarelo', 'amarela', 'branco', 'branca', 'preto', 'preta', 'cinza', 'cinzento', 'vermelho', 'vermelha',
+  'castanho', 'castanha', 'bege', 'lilas', 'roxo', 'roxa', 'laranja', 'dourado', 'dourada', 'prateado', 'prateada', 'creme', 'turquesa', 'vinho', 'bordo', 'nude', 'multicolor'];
+
+/** Lista de cores a partir de texto ("rosa, Azul;verde") ou lista. Sem repetidas, primeira letra maiúscula, máx. 12. */
+function listaCores_(v) {
+  const partes = Array.isArray(v) ? v : String(v === null || v === undefined ? '' : v).split(/[,;\/\n]+/);
+  const out = [];
+  partes.forEach(function (c) {
+    let t = textoSeguro_(c, 25);
+    if (!t) return;
+    t = t.charAt(0).toUpperCase() + t.slice(1).toLowerCase();
+    if (!out.some(function (x) { return semAcentos_(x) === semAcentos_(t); })) out.push(t);
+  });
+  return out.slice(0, 12);
+}
+
+/** Valida a cor escolhida numa venda contra as cores do produto. Devolve a cor com o nome registado ('' se não houver). */
+function corDaVenda_(cor, cores, produto) {
+  const c = textoSeguro_(cor, 25);
+  if (!c) return '';
+  if (!cores || !cores.length) return c.charAt(0).toUpperCase() + c.slice(1).toLowerCase();
+  const achada = cores.filter(function (x) { return semAcentos_(x) === semAcentos_(c); })[0];
+  if (!achada) throw new Error('A cor "' + c + '" não está registada em ' + produto + '. Cores: ' + cores.join(', ') + '.');
+  return achada;
+}
+
+/** Tira uma cor conhecida do fim/meio do nome ("banheira rosa" → {nome:'banheira', cor:'rosa'}). */
+function separarCor_(texto) {
+  const t = String(texto || '');
+  const n = semAcentos_(t);
+  const lista = CORES_CONHECIDAS.slice().sort(function (a, b) { return b.length - a.length; });
+  for (let i = 0; i < lista.length; i++) {
+    const re = new RegExp('(^|\\s)(de cor |cor )?' + lista[i] + '(\\s|$)');
+    const m = n.match(re);
+    if (m) {
+      const fim = m.index + m[0].length - m[3].length;
+      const base = n.length === t.length ? t : n;
+      return { nome: (base.slice(0, m.index) + ' ' + base.slice(fim)).replace(/\s+/g, ' ').trim(), cor: lista[i] };
+    }
+  }
+  return { nome: t, cor: '' };
 }
 
 function novoId_(prefixo) {
@@ -980,7 +1026,7 @@ function produtos_() {
       apelidos: String(p['Apelidos'] || '').split(',').map(function (s) { return semAcentos_(s).trim(); }).filter(String),
       custo: num_(p['Custo']), preco: num_(p['Preço']), precoRevenda: num_(p['Preço Revenda']), stock: num_(p['Stock']), minimo: num_(p['Stock Mínimo']),
       comAmigos: comAmigos, total: num_(p['Stock']) + comAmigos,
-      ativo: String(p['Ativo']).toUpperCase() !== 'NÃO', servico: String(p['Serviço']).toUpperCase() === 'SIM', _linha: p._linha
+      ativo: String(p['Ativo']).toUpperCase() !== 'NÃO', servico: String(p['Serviço']).toUpperCase() === 'SIM', cores: listaCores_(p['Cores']), _linha: p._linha
     };
   });
 }
@@ -1015,10 +1061,11 @@ function criarProdutoInterno_(d, origem) {
   const servico = d.servico !== undefined ? d.servico === true || String(d.servico).toUpperCase() === 'SIM' : resolverLoja_(loja_()).tipo === TIPO_LOJA.SERV;
   const stock = servico ? 0 : Math.max(0, Math.round(num_(d.stock)));
   const id = novoId_('PR');
+  const cores = listaCores_(d.cores);
   inserirLinha_(ABA.PRO, [id, loja_(), nome, semAcentos_(textoSeguro_(d.apelidos, 120)), textoSeguro_(d.categoria, 40), v.custo, v.preco, v.precoRevenda,
-    stock, servico ? 0 : Math.max(0, Math.round(num_(d.minimo === undefined ? 2 : d.minimo))), 0, stock, 'SIM', agora_(), servico ? 'SIM' : 'NÃO']);
+    stock, servico ? 0 : Math.max(0, Math.round(num_(d.minimo === undefined ? 2 : d.minimo))), 0, stock, 'SIM', agora_(), servico ? 'SIM' : 'NÃO', cores.join(', ')]);
   auditar_('CRIAR', 'PRODUTO', id, nome + ' · custo ' + mt_(v.custo) + ' · preço ' + mt_(v.preco) + ' · stock ' + stock, origem || 'APP');
-  return { id: id, nome: nome, custo: v.custo, preco: v.preco, stock: stock, servico: servico };
+  return { id: id, nome: nome, custo: v.custo, preco: v.preco, stock: stock, servico: servico, cores: cores };
 }
 
 function atualizarProduto_(d, origem) {
@@ -1035,6 +1082,7 @@ function atualizarProduto_(d, origem) {
     if (d.minimo !== undefined) campos['Stock Mínimo'] = Math.max(0, Math.round(num_(d.minimo)));
     if (d.ativo !== undefined) campos['Ativo'] = d.ativo ? 'SIM' : 'NÃO';
     if (d.servico !== undefined) campos['Serviço'] = d.servico ? 'SIM' : 'NÃO';
+    if (d.cores !== undefined) campos['Cores'] = listaCores_(d.cores).join(', ');
     if (d.stock !== undefined) {
       // acerto de inventário (contagem física)
       const novo = Math.round(num_(d.stock));
@@ -1072,7 +1120,7 @@ function catalogoFornecedores_() {
       id: f['ID'], fornecedor: String(f['Fornecedor']), telefone: String(f['Telefone'] || ''), produto: String(f['Produto']),
       apelidos: String(f['Apelidos'] || '').split(',').map(function (s) { return semAcentos_(s).trim(); }).filter(String),
       precoFornecedor: pf, meuPreco: meu, lucro: arred_(meu - pf), margem: meu > 0 ? Math.round((meu - pf) / meu * 1000) / 10 : 0,
-      ativo: String(f['Ativo']).toUpperCase() !== 'NÃO', _linha: f._linha
+      ativo: String(f['Ativo']).toUpperCase() !== 'NÃO', cores: listaCores_(f['Cores']), _linha: f._linha
     };
   });
 }
@@ -1100,6 +1148,11 @@ function guardarProdutoFornecedor_(d, origem) {
       if (d.apelidos !== undefined) campos['Apelidos'] = semAcentos_(textoSeguro_(d.apelidos, 120));
       if (d.telefone !== undefined) campos['Telefone'] = textoSeguro_(d.telefone, 20);
       if (d.ativo !== undefined) campos['Ativo'] = d.ativo ? 'SIM' : 'NÃO';
+      if (d.cores !== undefined) campos['Cores'] = listaCores_(d.cores).join(', ');
+      if (d.fornecedor !== undefined && semAcentos_(textoSeguro_(d.fornecedor, 60)) !== semAcentos_(f.fornecedor)) {
+        if (!textoSeguro_(d.fornecedor, 60)) throw new Error('Indica o fornecedor.');
+        campos['Fornecedor'] = garantirContacto_(d.fornecedor, 'FORNECEDOR', d.telefone);
+      }
       atualizarLinha_(ABA.FOR, f._linha, campos);
       auditar_('EDITAR', 'PRODUTO FORNECEDOR', f.id, JSON.stringify(campos), origem || 'APP');
       return { ok: true, id: f.id };
@@ -1114,7 +1167,7 @@ function guardarProdutoFornecedor_(d, origem) {
     }
     const id = novoId_('PF');
     inserirLinha_(ABA.FOR, [id, loja_(), fornecedor, textoSeguro_(d.telefone, 20), produto, semAcentos_(textoSeguro_(d.apelidos, 120)),
-      pf, meu, arred_(meu - pf), meu > 0 ? (meu - pf) / meu : 0, 'SIM', agora_()]);
+      pf, meu, arred_(meu - pf), meu > 0 ? (meu - pf) / meu : 0, 'SIM', agora_(), listaCores_(d.cores).join(', ')]);
     auditar_('CRIAR', 'PRODUTO FORNECEDOR', id, produto + ' de ' + fornecedor + ' · ' + mt_(pf) + ' → ' + mt_(meu), origem || 'APP');
     return { ok: true, id: id, produto: produto, fornecedor: fornecedor, lucro: arred_(meu - pf) };
   });
@@ -1343,6 +1396,11 @@ function resolverItensVenda_(itens, vendidoPor, revenda) {
     if (!(q > 0)) throw new Error('Quantidade inválida para ' + (it.produto || 'um produto') + '.');
     let precoUnit = arred_(it.preco);
     if (precoUnit < 0) throw new Error('Preço inválido.');
+    // "banheira rosa": se o nome trouxer uma cor, separa-a (só quando o produto não é indicado por ID).
+    if (!it.produtoId && !it.cor && it.produto) {
+      const sc = separarCor_(it.produto);
+      if (sc.cor && sc.nome && (produtoPorNome_(sc.nome) || produtoFornecedorPorNome_(sc.nome))) it = Object.assign({}, it, { produto: sc.nome, cor: sc.cor });
+    }
 
     if (vendidoPor) {
       const amigo = amigoConhecido_(vendidoPor);
@@ -1356,24 +1414,24 @@ function resolverItensVenda_(itens, vendidoPor, revenda) {
       if (l.comAmigo < usados[chave]) throw new Error(amigo + ' só tem ' + l.comAmigo + ' ' + l.produto + ' teu(s).');
       const p = produtoPorId_(l.produtoId);
       if (!precoUnit) precoUnit = l.preco || (p ? p.preco : 0);
-      return { tipo: ORIGEM_ITEM.AMIGO, produtoId: l.produtoId, produto: l.produto, fornecedor: amigo, linhaAmigo: l, qtd: q, preco: precoUnit, custo: p ? p.custo : 0 };
+      return { tipo: ORIGEM_ITEM.AMIGO, produtoId: l.produtoId, produto: l.produto, fornecedor: amigo, linhaAmigo: l, qtd: q, preco: precoUnit, custo: p ? p.custo : 0, cor: corDaVenda_(it.cor, p ? p.cores : [], l.produto) };
     }
 
     const p = it.produtoId && !/^PF-/.test(it.produtoId) ? produtoPorId_(it.produtoId) : (it.produtoId ? null : produtoPorNome_(it.produto));
     const pf = it.produtoId && /^PF-/.test(it.produtoId) ? catalogoFornecedores_().filter(function (x) { return x.id === it.produtoId; })[0]
       : (it.produtoId ? null : produtoFornecedorPorNome_(it.produto));
     if (p && p.ativo && p.servico) {
-      return { tipo: ORIGEM_ITEM.SERV, produtoId: p.id, produto: p.nome, fornecedor: '', qtd: q, preco: precoUnit || p.preco, custo: p.custo };
+      return { tipo: ORIGEM_ITEM.SERV, produtoId: p.id, produto: p.nome, fornecedor: '', qtd: q, preco: precoUnit || p.preco, custo: p.custo, cor: corDaVenda_(it.cor, p.cores, p.nome) };
     }
     const chaveP = p ? 'P' + p.id : '';
     const precisa = (usados[chaveP] || 0) + q;
     if (p && p.ativo && (p.stock >= precisa || (!pf && permitirNeg))) {
       usados[chaveP] = precisa;
       const base = revenda && p.precoRevenda > 0 ? p.precoRevenda : p.preco;
-      return { tipo: ORIGEM_ITEM.STOCK, produtoId: p.id, produto: p.nome, fornecedor: '', qtd: q, preco: precoUnit || base, custo: p.custo, revenda: !precoUnit && revenda && p.precoRevenda > 0 };
+      return { tipo: ORIGEM_ITEM.STOCK, produtoId: p.id, produto: p.nome, fornecedor: '', qtd: q, preco: precoUnit || base, custo: p.custo, revenda: !precoUnit && revenda && p.precoRevenda > 0, cor: corDaVenda_(it.cor, p.cores, p.nome) };
     }
     if (pf) {
-      return { tipo: ORIGEM_ITEM.FORN, produtoId: pf.id, produto: pf.produto, fornecedor: pf.fornecedor, qtd: q, preco: precoUnit || pf.meuPreco, custo: pf.precoFornecedor };
+      return { tipo: ORIGEM_ITEM.FORN, produtoId: pf.id, produto: pf.produto, fornecedor: pf.fornecedor, qtd: q, preco: precoUnit || pf.meuPreco, custo: pf.precoFornecedor, cor: corDaVenda_(it.cor, pf.cores, pf.produto) };
     }
     if (p) {
       throw new Error('Stock insuficiente de ' + p.nome + ': tens ' + p.stock + ' contigo' + (p.comAmigos ? ' e ' + p.comAmigos + ' com amigos' : '') +
@@ -1419,7 +1477,7 @@ function registarVenda_(d, origem) {
     if (emFalta > 0 && !cliente && !vendidoPor) throw new Error('Venda a fiado: indica o nome do cliente para saber quem te deve.');
 
     // Proteção contra duplicados (mesma venda há menos de 3 minutos).
-    const assinatura = itens.map(function (it) { return it.produtoId + 'x' + it.qtd + '@' + it.preco; }).join(',') + '|' + semAcentos_(cliente) + '|' + vendidoPor + '|' + desconto;
+    const assinatura = itens.map(function (it) { return it.produtoId + 'x' + it.qtd + '@' + it.preco + (it.cor ? '#' + it.cor : ''); }).join(',') + '|' + semAcentos_(cliente) + '|' + vendidoPor + '|' + desconto;
     if (!d.forcar) {
       const limite = Date.now() - 3 * 60000;
       const rep = daLoja_(ABA.VEN).some(function (v) {
@@ -1434,7 +1492,7 @@ function registarVenda_(d, origem) {
       pago, emFalta, conta, vendidoPor || 'Eu', ESTADO.ATIVO, notas.trim(), origem || 'APP', agora_()]);
     const linhasItens = itens.map(function (it) {
       return [numero, loja_(), dataDeTexto_(data), it.produtoId, it.produto, it.tipo, it.fornecedor, it.qtd, it.preco, it.desconto, it.total, it.custo,
-        it.lucro, ESTADO.ATIVO];
+        it.lucro, ESTADO.ATIVO, it.cor || ''];
     });
     const shI = aba_(ABA.IVE);
     shI.getRange(proximaLinha_(shI), 1, linhasItens.length, linhasItens[0].length).setValues(linhasItens);
@@ -1449,7 +1507,7 @@ function registarVenda_(d, origem) {
         atualizarVistaProduto_(it.produtoId);
       }
     });
-    const resumoItens = itens.map(function (it) { return it.qtd + '× ' + it.produto; }).join(', ');
+    const resumoItens = itens.map(function (it) { return it.qtd + '× ' + it.produto + (it.cor ? ' (' + it.cor + ')' : ''); }).join(', ');
     // Dinheiro recebido
     if (pago > 0) registarCaixa_({ tipo: TIPO.ENT, valor: pago, categoria: CAT_SIS.VENDAS, conta: conta, data: data, descricao: 'Venda ' + numero + ' · ' + resumoItens, referencia: numero }, origem);
     // Fiado do cliente / dinheiro que ficou com o amigo
@@ -1476,7 +1534,7 @@ function vendasBrutas_() {
       itens: itens.filter(function (i) { return i['Nº Venda'] === numero; }).map(function (i) {
         return {
           produtoId: String(i['Produto ID']), produto: String(i['Produto']), tipo: String(i['Tipo']), fornecedor: String(i['Fornecedor'] || ''),
-          qtd: num_(i['Qtd']), preco: num_(i['Preço Unit.']), desconto: num_(i['Desconto']), total: num_(i['Total']), custo: num_(i['Custo Unit.']), lucro: num_(i['Lucro']), _linha: i._linha
+          qtd: num_(i['Qtd']), preco: num_(i['Preço Unit.']), desconto: num_(i['Desconto']), total: num_(i['Total']), custo: num_(i['Custo Unit.']), lucro: num_(i['Lucro']), cor: String(i['Cor'] || ''), _linha: i._linha
         };
       })
     };
@@ -1978,10 +2036,17 @@ const PRODUTOS_NINHO = [
   ["Capacete", "", "Acessórios", 300, 1300]
 ];
 
-/** Menu: importa os produtos acima para a loja Ninho do bebê (não duplica os que já existem). */
+/** Fornecedor provisório dos produtos da planilha antiga (muda-se na app, produto a produto). */
+const FORNECEDOR_A_DEFINIR = 'A definir';
+
+/**
+ * Menu: importa os produtos acima para a Ninho do bebê como PRODUTOS DE FORNECEDORES
+ * (não são stock do Filipe: compra-os ao fornecedor quando vende). Não duplica.
+ */
 function importarProdutosNinho() {
   const r = importarProdutos_('Ninho do bebê', PRODUTOS_NINHO);
-  avisar_('✅ Produtos importados para a Ninho do bebê: ' + r.criados + ' novos, ' + r.existentes + ' já existiam.\n\nO stock ficou a 0: acerta-o na app depois de contares.');
+  avisar_('✅ Produtos da planilha antiga na Ninho do bebê (produtos de fornecedores): ' + r.criados + ' novos, ' + r.existentes + ' já existiam.\n\n' +
+    'O fornecedor ficou "' + FORNECEDOR_A_DEFINIR + '": muda-o na app (Stock → Fornecedores → produto).');
 }
 
 function importarProdutos_(lojaNome, lista) {
@@ -1993,14 +2058,68 @@ function importarProdutos_(lojaNome, lista) {
     let criados = 0, existentes = 0;
     comBloqueio_(function () {
       lista.forEach(function (p) {
-        if (produtos_().some(function (x) { return semAcentos_(x.nome) === semAcentos_(p[0]); })) { existentes++; return; }
-        criarProdutoInterno_({ nome: p[0], apelidos: p[1], categoria: p[2], custo: p[3], preco: p[4], stock: 0, minimo: 1 }, 'IMPORTAÇÃO');
+        const nome = semAcentos_(p[0]);
+        if (catalogoFornecedores_().some(function (x) { return semAcentos_(x.produto) === nome; }) ||
+            produtos_().some(function (x) { return semAcentos_(x.nome) === nome; })) { existentes++; return; }
+        inserirProdutoFornecedorDireto_(p[0], p[1], p[3], p[4], '', 'IMPORTAÇÃO');
         criados++;
       });
     });
     return { criados: criados, existentes: existentes };
   } finally { definirLoja_(anterior); }
 }
+
+/** Insere um produto de fornecedor sem validar o fornecedor (usado na importação e na passagem). */
+function inserirProdutoFornecedorDireto_(produto, apelidos, precoFornecedor, meuPreco, cores, origem) {
+  const pf = arred_(precoFornecedor), meu = arred_(meuPreco);
+  const id = novoId_('PF');
+  inserirLinha_(ABA.FOR, [id, loja_(), FORNECEDOR_A_DEFINIR, '', textoSeguro_(produto, 60), semAcentos_(textoSeguro_(apelidos, 120)),
+    pf, meu, arred_(meu - pf), meu > 0 ? (meu - pf) / meu : 0, 'SIM', agora_(), listaCores_(cores).join(', ')]);
+  auditar_('CRIAR', 'PRODUTO FORNECEDOR', id, produto + ' · ' + mt_(pf) + ' → ' + mt_(meu), origem || 'APP');
+  return id;
+}
+
+/**
+ * Passa os produtos da planilha antiga que estão em "Meus produtos" da Ninho para "Produtos de fornecedores".
+ * Só passa os que nunca tiveram movimento (stock 0, nada com amigos, nenhuma venda ou compra).
+ * Os produtos que o Filipe criou e movimentou ficam onde estão.
+ * Simular: passarProdutosParaFornecedores_(false) só conta; com true faz a passagem.
+ */
+function passarProdutosParaFornecedores_(fazer) {
+  const anterior = LOJA_ATUAL_;
+  definirLoja_(resolverLoja_('Ninho do bebê').nome);
+  try {
+    return comBloqueio_(function () {
+      const nomesAntigos = PRODUTOS_NINHO.map(function (p) { return semAcentos_(p[0]); });
+      const usados = {};
+      daLoja_(ABA.IVE).forEach(function (r) { usados[r['Produto ID']] = true; });
+      daLoja_(ABA.ICO).forEach(function (r) { usados[r['Produto ID']] = true; });
+      daLoja_(ABA.AMI).forEach(function (r) { usados[r['Produto ID']] = true; });
+      const passar = [], ficam = [];
+      produtos_().forEach(function (p) {
+        if (nomesAntigos.indexOf(semAcentos_(p.nome)) < 0 || p.servico) return;
+        if (p.stock !== 0 || p.comAmigos !== 0 || usados[p.id]) ficam.push(p.nome); else passar.push(p);
+      });
+      if (!fazer) return { passar: passar.map(function (p) { return p.nome; }), ficam: ficam };
+      passar.forEach(function (p) {
+        if (!catalogoFornecedores_().some(function (x) { return semAcentos_(x.produto) === semAcentos_(p.nome); })) {
+          inserirProdutoFornecedorDireto_(p.nome, p.apelidos.join(','), p.custo, p.preco, p.cores, 'PASSAGEM');
+        }
+      });
+      // apagar de "Meus produtos" de baixo para cima (as linhas não mudam de número durante o ciclo)
+      const sh = aba_(ABA.PRO);
+      passar.map(function (p) { return p._linha; }).sort(function (a, b) { return b - a; }).forEach(function (l) { sh.deleteRow(l); });
+      limparCache_();
+      auditar_('PASSAR', 'PRODUTOS', 'Ninho do bebê', passar.length + ' produtos de "Meus produtos" para "Produtos de fornecedores": ' +
+        passar.map(function (p) { return p.nome; }).join(', '), 'MANUTENÇÃO');
+      return { passados: passar.map(function (p) { return p.nome; }), ficam: ficam };
+    });
+  } finally { definirLoja_(anterior); }
+}
+
+/** Para correr no editor: primeiro mostra o que vai fazer; o segundo passo faz mesmo a passagem. */
+function verPassagemProdutos() { Logger.log(JSON.stringify(passarProdutosParaFornecedores_(false))); }
+function fazerPassagemProdutos() { Logger.log(JSON.stringify(passarProdutosParaFornecedores_(true))); }
 
 // ======================================================================
 // Parser.gs
@@ -2234,7 +2353,12 @@ function extrairItens_(texto) {
     const antes = t.slice(Math.max(i ? achados[i - 1].fim : 0, a.ini - 12), a.ini);
     const qm = antes.match(/(\d{1,3}|uma?|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|vinte)\s*(x|unidades?|pecas?|de)?\s*$/);
     const qtd = qm ? (NUM_PALAVRAS[qm[1]] || Number(qm[1])) : 1;
-    const depois = t.slice(a.fim, i + 1 < achados.length ? achados[i + 1].ini : t.length);
+    let depois = t.slice(a.fim, i + 1 < achados.length ? achados[i + 1].ini : t.length);
+    // Cor logo a seguir ao produto: "banheira rosa", "banheira de cor azul"
+    let cor = '';
+    const cores = CORES_CONHECIDAS.slice().sort(function (x, y) { return y.length - x.length; }).join('|');
+    const mc = depois.match(new RegExp('^\\s*(?:de cor |na cor |cor |em )?(' + cores + ')(?=$|[^a-z])'));
+    if (mc) { cor = mc[1]; depois = depois.slice(mc[0].length); }
     let preco = null;
     const pm = depois.match(/^\s*(?:\([^)]*\)\s*)?(a|por|de|cada|ao preco de|preco)\s+(\d[\d.,]*(?:\s*(?:k|mil)\b)?)\s*(mt|meticais|mzn)?\s*(cada|a unidade|no total|total|tudo)?/);
     if (pm) {
@@ -2244,7 +2368,7 @@ function extrairItens_(texto) {
         preco = total ? Math.round(n.n / qtd * 100) / 100 : n.n;
       }
     }
-    return { produto: a.nome, quantidade: qtd, preco: preco, conhecido: a.conhecido };
+    return { produto: a.nome, quantidade: qtd, preco: preco, conhecido: a.conhecido, cor: cor };
   });
 }
 
@@ -2623,7 +2747,7 @@ function pedirConfirmacao_(r, origem, canal, texto, forcar) {
   return { resposta: texto + '\n\nResponde *SIM* para confirmar ou *NÃO* para cancelar.', acao: 'confirmar', dados: r };
 }
 
-function itensParaVenda_(r) { return (r.itens || []).map(function (i) { return { produto: i.produto, quantidade: i.quantidade, preco: i.preco }; }); }
+function itensParaVenda_(r) { return (r.itens || []).map(function (i) { return { produto: i.produto, quantidade: i.quantidade, preco: i.preco, cor: i.cor || '' }; }); }
 
 function linhasItens_(itens) {
   return itens.map(function (i) {
@@ -2900,7 +3024,7 @@ function escHtml_(s) {
 
 function reciboHtml_(v, loja) {
   const linhas = v.itens.map(function (i) {
-    return '<tr><td>' + escHtml_(i.produto) + '</td><td class="n">' + i.qtd + '</td><td class="n">' + escHtml_(mt_(i.preco)) + '</td><td class="n">' + escHtml_(mt_(i.qtd * i.preco)) + '</td></tr>';
+    return '<tr><td>' + escHtml_(i.produto + (i.cor ? ' · ' + i.cor : '')) + '</td><td class="n">' + i.qtd + '</td><td class="n">' + escHtml_(mt_(i.preco)) + '</td><td class="n">' + escHtml_(mt_(i.qtd * i.preco)) + '</td></tr>';
   }).join('');
   return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' +
     'body{font-family:Arial,Helvetica,sans-serif;color:#10231B;margin:28px;font-size:12px}' +
@@ -2926,7 +3050,7 @@ function reciboHtml_(v, loja) {
 /** Texto do recibo para colar/enviar no WhatsApp. */
 function reciboTexto_(v, loja) {
   return '🧾 *' + loja.nome + '* — Recibo ' + v.numero + '\n📅 ' + v.data.split('-').reverse().join('/') + (v.cliente ? '\n👤 ' + v.cliente : '') + '\n\n' +
-    v.itens.map(function (i) { return '• ' + i.qtd + '× ' + i.produto + ' — ' + mt_(i.qtd * i.preco); }).join('\n') +
+    v.itens.map(function (i) { return '• ' + i.qtd + '× ' + i.produto + (i.cor ? ' (' + i.cor + ')' : '') + ' — ' + mt_(i.qtd * i.preco); }).join('\n') +
     (v.desconto > 0 ? '\nDesconto: -' + mt_(v.desconto) : '') + '\n*Total: ' + mt_(v.total) + '*' +
     (v.emFalta > 0 ? '\nPago: ' + mt_(v.total - v.emFalta) + '\nEm falta: ' + mt_(v.emFalta) : '\nPago ✅') +
     '\n\n' + (loja.notaRecibo || 'Obrigado pela preferência!') + (loja.telefone ? '\n📞 ' + loja.telefone : '');
@@ -3003,7 +3127,7 @@ function exportarCsv_(d) {
     cab = ['Nº', 'Data', 'Cliente', 'Produto', 'Tipo', 'Qtd', 'Preço', 'Desconto', 'Total', 'Custo Unit.', 'Lucro', 'Conta', 'Vendido Por'];
     linhas = [];
     listarVendas_({ periodo: d.periodo, limite: 1000 }).forEach(function (v) {
-      v.itens.forEach(function (i) { linhas.push([v.numero, v.data, v.cliente, i.produto, i.tipo, i.qtd, csvNum_(i.preco), csvNum_(i.desconto), csvNum_(i.total), csvNum_(i.custo), csvNum_(i.lucro), v.conta, v.vendidoPor]); });
+      v.itens.forEach(function (i) { linhas.push([v.numero, v.data, v.cliente, i.produto + (i.cor ? ' (' + i.cor + ')' : ''), i.tipo, i.qtd, csvNum_(i.preco), csvNum_(i.desconto), csvNum_(i.total), csvNum_(i.custo), csvNum_(i.lucro), v.conta, v.vendidoPor]); });
     });
   } else if (tipo === 'caixa') {
     cab = ['ID', 'Data', 'Tipo', 'Valor', 'Categoria', 'Conta', 'Conta Destino', 'Descrição', 'Referência'];
