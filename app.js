@@ -127,7 +127,7 @@ const Demo = {
   pronto() {
     if (this._p) return this._p;
     const carregar = (src) => new Promise((ok, falha) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => falha(new Error('Falha ao carregar a demonstração.')); document.head.appendChild(s); });
-    this._p = carregar('demo/gas-mock.js?v=1.2.1').then(() => carregar('demo/backend.js?v=1.2.1')).then(() => this.semear());
+    this._p = carregar('demo/gas-mock.js?v=1.3.0').then(() => carregar('demo/backend.js?v=1.3.0')).then(() => this.semear());
     return this._p;
   },
   chamar(acao, dados, token) {
@@ -147,20 +147,22 @@ const Demo = {
     this.tokens = { 'Ninho do bebê': tN, 'Kairós Baby': tK, 'Chesed Convites': tC };
     this.lojas = this.chamar('estado', {}).lojas;
     const c = (a, d, t) => { try { return this.chamar(a, d, t || tN); } catch (e) { console.warn('demo', a, e.message); return null; } };
-    const prods = c('produtos', {});
-    const stock = { 'Neneca da Chicco': [8, 1700], 'Kit de Roupa': [6, 3000], 'Sling': [7, 1400], 'Berço móvel': [2, 0], 'Pasta da Chicco de costa': [5, 2200], 'Livro Infatil': [9, 1500], 'Kit de 8 pecas': [10, 1200], 'Alcofra': [1, 0] };
-    prods.forEach((p) => { if (stock[p.nome]) c('atualizarProduto', { id: p.id, stock: stock[p.nome][0], precoRevenda: stock[p.nome][1] || undefined, minimo: 2 }); });
-    c('guardarProdutoFornecedor', { fornecedor: 'Paulo', telefone: '84 000 1111', produto: 'Carrinho para gémeos', precoFornecedor: 14000, meuPreco: 17500 });
-    c('guardarProdutoFornecedor', { fornecedor: 'Fátima', produto: 'Kit maternidade', precoFornecedor: 2500, meuPreco: 3800 });
+    // Meus produtos (stock próprio) — como na loja real: o Livro Falante e a Escada redutora. O resto da Ninho é de fornecedores.
+    c('criarProduto', { nome: 'Livro Falante bilíngue', apelidos: 'livro falante,livro bilingue', categoria: 'Brinquedos', custo: 600, preco: 1350, precoRevenda: 900, stock: 43, minimo: 5, cores: 'Rosa, Azul' });
+    c('criarProduto', { nome: 'Escada redutor 2 em 1', apelidos: 'escada redutora,redutor de vaso', categoria: 'Higiene e banho', custo: 1200, preco: 2400, precoRevenda: 1550, stock: 16, minimo: 3, cores: 'Branco, Azul, Rosa' });
+    const forn = c('fornecedores', {}) || [];
+    const pf = (n) => (forn.find((x) => x.produto === n) || {});
+    const dono = { 'Banheira dobrável': ['Paulo', 'Rosa, Azul, Verde'], 'Andarinho': ['Paulo', 'Azul, Rosa'], 'Berço móvel': ['Paulo', ''], 'Carrinho para bebê 3 em 1 (Kidilo)': ['Fátima', 'Preto, Cinza'], 'Sling': ['Fátima', 'Bege, Cinza'] };
+    Object.keys(dono).forEach((n) => { const x = pf(n); if (x.id) c('guardarProdutoFornecedor', { id: x.id, precoFornecedor: x.precoFornecedor, meuPreco: x.meuPreco, fornecedor: dono[n][0], telefone: dono[n][0] === 'Paulo' ? '84 000 1111' : '', cores: dono[n][1] }); });
     c('guardarContacto', { nome: 'Loja da Maria', tipo: 'REVENDEDOR', telefone: '86 000 2222' });
-    c('vender', { itens: [{ produto: 'Neneca da Chicco', quantidade: 1 }], cliente: 'Hulene B', conta: 'M-Pesa', desconto: 150 });
-    c('vender', { itens: [{ produto: 'Berço móvel', quantidade: 1 }, { produto: 'Kit de Roupa', quantidade: 1 }], cliente: 'Munucipio', conta: 'Banco', desconto: 650 });
-    c('vender', { itens: [{ produto: 'Livro Infatil', quantidade: 2 }], cliente: 'Ana Poudeca', conta: 'e-Mola' });
-    c('vender', { itens: [{ produto: 'Kit de 8 pecas', quantidade: 3 }], cliente: 'Loja da Maria', conta: 'M-Pesa' });
-    c('vender', { itens: [{ produto: 'Sling', quantidade: 1 }], cliente: 'Graça Lopes', pago: 1000, conta: 'Carteira' });
-    c('vender', { itens: [{ produto: 'Carrinho para gémeos', quantidade: 1 }], cliente: 'Cildia', conta: 'M-Pesa' });
-    c('entregarAmigo', { amigo: 'Joana', produto: 'Pasta da Chicco de costa', quantidade: 3, telefone: '84 555 0000' });
-    c('vender', { vendidoPor: 'Joana', itens: [{ produto: 'Pasta da Chicco de costa', quantidade: 1, preco: 2500 }] });
+    c('vender', { itens: [{ produto: 'Livro Falante bilíngue', quantidade: 1, cor: 'Rosa' }], cliente: 'Hulene B', conta: 'M-Pesa', desconto: 50 });
+    c('vender', { itens: [{ produto: 'Escada redutor 2 em 1', quantidade: 1, cor: 'Branco' }, { produto: 'Livro Falante bilíngue', quantidade: 1, cor: 'Azul' }], cliente: 'Munucipio', conta: 'Banco' });
+    c('vender', { itens: [{ produtoId: pf('Banheira dobrável').id, quantidade: 1, cor: 'Verde' }], cliente: 'Ana Poudeca', conta: 'e-Mola' });
+    c('vender', { itens: [{ produto: 'Livro Falante bilíngue', quantidade: 3, cor: 'Azul' }], cliente: 'Loja da Maria', conta: 'M-Pesa' });
+    c('vender', { itens: [{ produtoId: pf('Sling').id, quantidade: 1, cor: 'Bege' }], cliente: 'Graça Lopes', pago: 1000, conta: 'Carteira' });
+    c('vender', { itens: [{ produtoId: pf('Carrinho para bebê 3 em 1 (Kidilo)').id, quantidade: 1, cor: 'Cinza' }], cliente: 'Cildia', conta: 'M-Pesa' });
+    c('entregarAmigo', { amigo: 'Joana', produto: 'Livro Falante bilíngue', quantidade: 5, telefone: '84 555 0000' });
+    c('vender', { vendidoPor: 'Joana', itens: [{ produto: 'Livro Falante bilíngue', quantidade: 2, preco: 1350, cor: 'Rosa' }] });
     c('registar', { tipo: 'SAÍDA', valor: 286.99, categoria: 'Anúncios', conta: 'M-Pesa', descricao: 'TikTok' });
     c('registar', { tipo: 'SAÍDA', valor: 157, categoria: 'Entregas e transporte', conta: 'Carteira', descricao: 'Delivery' });
     c('registar', { tipo: 'SAÍDA', valor: 200, categoria: 'Embalagens', conta: 'Carteira', descricao: 'Empacotar' });
@@ -511,7 +513,7 @@ async function detalheVenda(numero) {
         ${v.cliente ? `<dt>Cliente</dt><dd>${esc(v.cliente)}${v.telefone ? ' · ' + esc(v.telefone) : ''}</dd>` : ''}
         <dt>Vendido por</dt><dd>${esc(v.vendidoPor)}</dd><dt>Conta</dt><dd>${esc(v.conta)}</dd></dl></div>
       <table class="tabela"><tr><th>Produto</th><th class="n">Qtd</th><th class="n">Preço</th><th class="n">Lucro</th></tr>
-        ${v.itens.map((i) => `<tr><td>${esc(i.produto)} ${i.tipo === 'FORNECEDOR' ? `<span class="etiqueta ouro">de ${esc(i.fornecedor)}</span>` : i.tipo === 'COM AMIGO' ? '<span class="etiqueta">amigo</span>' : ''}</td><td class="n">${i.qtd}</td><td class="n">${mt(i.preco)}</td><td class="n">${mt(i.lucro)}</td></tr>`).join('')}
+        ${v.itens.map((i) => `<tr><td>${esc(i.produto)}${i.cor ? ' ' + bolaCor(i.cor) + '<small>' + esc(i.cor) + '</small>' : ''} ${i.tipo === 'FORNECEDOR' ? `<span class="etiqueta ouro">de ${esc(i.fornecedor)}</span>` : i.tipo === 'COM AMIGO' ? '<span class="etiqueta">amigo</span>' : ''}</td><td class="n">${i.qtd}</td><td class="n">${mt(i.preco)}</td><td class="n">${mt(i.lucro)}</td></tr>`).join('')}
         ${v.desconto > 0 ? `<tr><td colspan="3">Subtotal</td><td class="n">${mt(v.subtotal)}</td></tr><tr><td colspan="3">Desconto</td><td class="n">-${mt(v.desconto)}</td></tr>` : ''}
         <tr class="total"><td colspan="3">Total</td><td class="n">${mt(v.total)}</td></tr>
         <tr><td colspan="3">Lucro desta venda</td><td class="n">${mt(v.lucro)}</td></tr>
@@ -566,10 +568,10 @@ async function modalVenda(pre) {
   const catalogo = () => {
     if (V.vendidoPor) {
       const a = amigos.find((x) => x.amigo === V.vendidoPor);
-      return (a ? a.itens.filter((i) => i.comAmigo > 0) : []).map((i) => ({ id: i.produtoId, nome: i.produto, preco: i.preco, info: 'com ' + V.vendidoPor + ': ' + i.comAmigo, tipo: 'amigo', max: i.comAmigo }));
+      return (a ? a.itens.filter((i) => i.comAmigo > 0) : []).map((i) => ({ id: i.produtoId, nome: i.produto, preco: i.preco, info: 'com ' + V.vendidoPor + ': ' + i.comAmigo, tipo: 'amigo', max: i.comAmigo, cores: ((prods.find((p) => p.id === i.produtoId) || {}).cores) || [] }));
     }
-    return prods.filter((p) => p.ativo).map((p) => ({ id: p.id, nome: p.nome, preco: p.preco, revenda: p.precoRevenda, info: p.servico ? 'serviço' : 'stock ' + p.stock + (p.comAmigos ? ' (+' + p.comAmigos + ' amigos)' : ''), tipo: p.servico ? 'serv' : 'stock', max: p.servico ? Infinity : p.stock }))
-      .concat(forn.filter((p) => p.ativo).map((p) => ({ id: p.id, nome: p.produto, preco: p.meuPreco, info: 'de ' + p.fornecedor + ' · sem stock', tipo: 'forn', custo: p.precoFornecedor })));
+    return prods.filter((p) => p.ativo).map((p) => ({ id: p.id, nome: p.nome, preco: p.preco, revenda: p.precoRevenda, info: p.servico ? 'serviço' : 'stock ' + p.stock + (p.comAmigos ? ' (+' + p.comAmigos + ' amigos)' : ''), tipo: p.servico ? 'serv' : 'stock', max: p.servico ? Infinity : p.stock, cores: p.cores || [] }))
+      .concat(forn.filter((p) => p.ativo).map((p) => ({ id: p.id, nome: p.produto, preco: p.meuPreco, info: 'de ' + p.fornecedor + ' · sem stock', tipo: 'forn', custo: p.precoFornecedor, cores: p.cores || [] })));
   };
   const precoBase = (p) => (V.revenda && p.revenda > 0 ? p.revenda : p.preco);
   const f = folha(`<h3>${V.vendidoPor ? 'Venda feita por amigo' : 'Nova venda'}</h3>
@@ -581,12 +583,13 @@ async function modalVenda(pre) {
   const desenharLista = () => {
     const t = $('#nv-busca', f).value.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
     const l = catalogo().filter((p) => !t || p.nome.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').includes(t)).slice(0, 60);
-    $('#nv-lista', f).innerHTML = l.length ? `<ul class="lista">${l.map((p, i) => `<li class="item" data-i="${i}"><div class="info"><b>${esc(p.nome)}</b><small>${esc(p.info)}</small></div><div class="val">${mt(precoBase(p))}</div></li>`).join('')}</ul>`
+    $('#nv-lista', f).innerHTML = l.length ? `<ul class="lista">${l.map((p, i) => `<li class="item" data-i="${i}"><div class="info"><b>${esc(p.nome)}</b><small>${esc(p.info)}</small>${coresResumo(p.cores)}</div><div class="val">${mt(precoBase(p))}</div></li>`).join('')}</ul>`
       : `<div class="vazio">${V.vendidoPor ? 'Este amigo não tem stock teu.' : 'Nenhum produto. Cria em Stock → + Produto.'}</div>`;
     $$('[data-i]', $('#nv-lista', f)).forEach((li) => (li.onclick = () => {
       const p = l[Number(li.dataset.i)];
-      const ex = V.itens.find((x) => x.id === p.id);
-      if (ex) ex.qtd++; else V.itens.push({ id: p.id, nome: p.nome, qtd: 1, preco: precoBase(p), base: p, max: p.tipo === 'forn' ? Infinity : p.max, serv: p.tipo === 'serv' });
+      // Com cores: cada cor fica numa linha própria; tocar de novo junta uma linha nova para escolher outra cor.
+      const ex = V.itens.find((x) => x.id === p.id && (!p.cores.length || !x.cor));
+      if (ex) ex.qtd++; else V.itens.push({ id: p.id, nome: p.nome, qtd: 1, preco: precoBase(p), base: p, max: p.tipo === 'forn' ? Infinity : p.max, serv: p.tipo === 'serv', cores: p.cores, cor: p.cores.length === 1 ? p.cores[0] : '' });
       desenharCarrinho();
     }));
   };
@@ -600,7 +603,9 @@ async function modalVenda(pre) {
       <div><b>${esc(i.nome)}</b><br><small>${i.serv ? 'serviço' : i.max !== Infinity ? 'disponível: ' + i.max : 'produto de fornecedor'}${i.qtd > i.max ? ' · <span style="color:var(--vermelho)">stock insuficiente</span>' : ''}</small></div>
       <div class="qtd"><button data-m="${k}">−</button><span>${i.qtd}</span><button data-p="${k}">+</button></div>
       <button class="remover" data-r="${k}">Remover</button>
-      <input class="preco-input" inputmode="decimal" data-pr="${k}" value="${esc(String(i.preco))}" aria-label="Preço unitário"></div>`).join('');
+      <input class="preco-input" inputmode="decimal" data-pr="${k}" value="${esc(String(i.preco))}" aria-label="Preço unitário">
+      ${i.cores && i.cores.length ? `<div class="cores-item">${i.cor ? '' : '<small class="falta-cor">Escolhe a cor:</small>'}${i.cores.map((c) => `<button type="button" class="chip-cor ${i.cor === c ? 'ativo' : ''}" data-ck="${k}" data-cor="${esc(c)}">${bolaCor(c)}${esc(c)}</button>`).join('')}</div>` : ''}</div>`).join('');
+    $$('[data-ck]', f).forEach((b) => (b.onclick = () => { const it = V.itens[b.dataset.ck]; it.cor = it.cor === b.dataset.cor ? '' : b.dataset.cor; desenharCarrinho(); }));
     $$('[data-m]', f).forEach((b) => (b.onclick = () => { const i = V.itens[b.dataset.m]; if (i.qtd > 1) i.qtd--; desenharCarrinho(); }));
     $$('[data-p]', f).forEach((b) => (b.onclick = () => { V.itens[b.dataset.p].qtd++; desenharCarrinho(); }));
     $$('[data-r]', f).forEach((b) => (b.onclick = () => { V.itens.splice(Number(b.dataset.r), 1); desenharCarrinho(); }));
@@ -645,9 +650,11 @@ async function modalVenda(pre) {
     desenharResumo();
   };
   const registar = async () => {
+    const semCor = V.itens.find((i) => i.cores && i.cores.length && !i.cor);
+    if (semCor) { toast('Escolhe a cor de ' + semCor.nome + '.', true); return; }
     const b = $('#nv-ok', f); b.disabled = true; b.textContent = 'A registar…';
     const dados = {
-      itens: V.itens.map((i) => ({ produtoId: i.id, quantidade: i.qtd, preco: num(i.preco) })), cliente: V.cliente.trim(), telefone: V.telefone.trim(),
+      itens: V.itens.map((i) => ({ produtoId: i.id, quantidade: i.qtd, preco: num(i.preco), cor: i.cor || undefined })), cliente: V.cliente.trim(), telefone: V.telefone.trim(),
       revenda: V.revenda, conta: V.conta, data: V.data, vendidoPor: V.vendidoPor || undefined,
       desconto: V.descTipo === 'mt' ? num(V.desc) : undefined, descontoPct: V.descTipo === 'pct' ? num(V.desc) : undefined,
       pago: V.pagoTudo ? undefined : num(V.pago), recebido: V.vendidoPor ? V.pagoTudo : undefined
@@ -784,7 +791,7 @@ async function subProdutos(alvo) {
       .sort((a, b) => (a.ativo === b.ativo ? a.nome.localeCompare(b.nome) : a.ativo ? -1 : 1));
     $('#sp-lista').innerHTML = l.length ? `<ul class="lista">${l.map((p) => `<li class="item clicavel ${p.ativo ? '' : 'apagado'}" data-p="${esc(p.id)}">
       <div class="stock-num ${p.stock <= 0 ? 'zero' : p.stock <= p.minimo ? 'baixo' : ''}">${p.stock}<small>comigo</small></div>
-      <div class="info"><b>${esc(p.nome)}</b><small>${mt(p.preco)}${p.precoRevenda ? ' · rev. ' + mt(p.precoRevenda) : ''} · lucro ${mt(p.preco - p.custo)}${p.comAmigos ? ' · 🤝 ' + p.comAmigos + ' c/ amigos' : ''}</small></div><div class="seta">›</div></li>`).join('')}</ul>`
+      <div class="info"><b>${esc(p.nome)}</b><small>${mt(p.preco)}${p.precoRevenda ? ' · rev. ' + mt(p.precoRevenda) : ''} · lucro ${mt(p.preco - p.custo)}${p.comAmigos ? ' · 🤝 ' + p.comAmigos + ' c/ amigos' : ''}</small>${coresResumo(p.cores)}</div><div class="seta">›</div></li>`).join('')}</ul>`
       : '<div class="vazio">Nenhum produto.</div>';
     $$('[data-p]', $('#sp-lista')).forEach((li) => (li.onclick = () => modalProduto(lista.find((p) => p.id === li.dataset.p))));
   };
@@ -793,6 +800,30 @@ async function subProdutos(alvo) {
   $('#sp-novo').onclick = () => modalProduto();
   desenhar();
 }
+/* ---------- Cores dos produtos ---------- */
+const CORES_RAPIDAS = { Rosa: '#F4A6C0', Azul: '#7FB3E6', Verde: '#8CCB9B', Amarelo: '#F7D774', Branco: '#FFFFFF', Preto: '#2B2B2B', Cinza: '#A9A9A9',
+  Bege: '#E8D8BE', Vermelho: '#E05555', Lilás: '#C3A6E0', Castanho: '#8B5E3C', Laranja: '#F4A259' };
+function semAc(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+function hexCor(nome) { const k = Object.keys(CORES_RAPIDAS).find((c) => semAc(c) === semAc(nome).replace(/a$/, 'o') || semAc(c) === semAc(nome)); return k ? CORES_RAPIDAS[k] : '#D9D4CC'; }
+function bolaCor(nome) { return `<i class="bola-cor" style="background:${hexCor(nome)}" title="${esc(nome)}"></i>`; }
+function listaCores(t) { const out = []; String(t || '').split(/[,;\/\n]+/).map((x) => x.trim()).filter(Boolean).forEach((c) => { c = c.charAt(0).toUpperCase() + c.slice(1).toLowerCase(); if (!out.some((o) => semAc(o) === semAc(c))) out.push(c); }); return out.slice(0, 12); }
+function coresResumo(cores) { return cores && cores.length ? `<span class="cores-linha">${cores.map(bolaCor).join('')} ${esc(cores.join(', '))}</span>` : ''; }
+/** Campo "Cores disponíveis": texto livre + botões rápidos que juntam/tiram a cor. */
+function campoCores(id, cores) {
+  return `<div class="campo"><span>Cores disponíveis (opcional) — toca para juntar, ou escreve</span>
+    <input id="${id}" value="${esc((cores || []).join(', '))}" placeholder="ex.: Rosa, Azul, Verde">
+    <div class="cores-rapidas" data-cores-de="${id}">${Object.keys(CORES_RAPIDAS).map((c) => `<button type="button" class="chip-cor" data-cor="${esc(c)}">${bolaCor(c)}${esc(c)}</button>`).join('')}</div></div>`;
+}
+function ligarCampoCores(f, id) {
+  const inp = $('#' + id, f);
+  const marcar = () => { const l = listaCores(inp.value).map(semAc); $$('[data-cores-de="' + id + '"] .chip-cor', f).forEach((b) => b.classList.toggle('ativo', l.includes(semAc(b.dataset.cor)))); };
+  $$('[data-cores-de="' + id + '"] .chip-cor', f).forEach((b) => (b.onclick = () => {
+    const l = listaCores(inp.value); const i = l.findIndex((c) => semAc(c) === semAc(b.dataset.cor));
+    if (i >= 0) l.splice(i, 1); else l.push(b.dataset.cor);
+    inp.value = l.join(', '); marcar();
+  }));
+  inp.oninput = marcar; marcar();
+}
 function modalProduto(p) {
   const cats = ['Alimentação', 'Passeio', 'Descanso', 'Higiene e banho', 'Amamentação', 'Acessórios', 'Roupa', 'Brinquedos', 'Outro'];
   folha(`<h3>${p ? esc(p.nome) : 'Produto novo (meu stock)'}</h3>
@@ -800,6 +831,7 @@ function modalProduto(p) {
     <label class="campo"><span>Nome</span><input id="pr-n" value="${esc(p ? p.nome : '')}"></label>
     <label class="campo"><span>Outros nomes (para o assistente perceber) — separados por vírgula</span><input id="pr-a" value="${esc(p ? p.apelidos : '')}" placeholder="ex.: mantinha, manta"></label>
     <label class="campo"><span>Categoria</span><input id="pr-c" list="pr-cats" value="${esc(p ? p.categoria : '')}"><datalist id="pr-cats">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></label>
+    ${campoCores('pr-cores', p ? p.cores : [])}
     <div class="linha-campos"><label class="campo"><span>Custo (compra)</span><input id="pr-cu" inputmode="decimal" value="${p ? p.custo : ''}"></label>
       <label class="campo"><span>Preço de venda</span><input id="pr-pv" inputmode="decimal" value="${p ? p.preco : ''}"></label></div>
     <div class="linha-campos"><label class="campo"><span>Preço de revenda</span><input id="pr-pr" inputmode="decimal" value="${p && p.precoRevenda ? p.precoRevenda : ''}" placeholder="opcional"></label>
@@ -812,8 +844,9 @@ function modalProduto(p) {
     const luc = () => { const cu = num($('#pr-cu', f).value), pv = num($('#pr-pv', f).value), pr = num($('#pr-pr', f).value);
       $('#pr-luc', f).innerHTML = `<div class="linha-flex"><span>Lucro por unidade</span><b>${mt(pv - cu)}${pv ? ' (' + Math.round((pv - cu) / pv * 100) + '%)' : ''}</b></div>${pr ? `<div class="linha-flex"><span>Lucro na revenda</span><b>${mt(pr - cu)}</b></div>` : ''}`; };
     ['#pr-cu', '#pr-pv', '#pr-pr'].forEach((s) => ($(s, f).oninput = luc)); luc();
+    ligarCampoCores(f, 'pr-cores');
     $('#pr-ok', f).onclick = async () => {
-      const d = { nome: $('#pr-n', f).value, apelidos: $('#pr-a', f).value, categoria: $('#pr-c', f).value, custo: num($('#pr-cu', f).value), preco: num($('#pr-pv', f).value), precoRevenda: num($('#pr-pr', f).value), minimo: num($('#pr-mi', f).value) };
+      const d = { nome: $('#pr-n', f).value, apelidos: $('#pr-a', f).value, categoria: $('#pr-c', f).value, custo: num($('#pr-cu', f).value), preco: num($('#pr-pv', f).value), precoRevenda: num($('#pr-pr', f).value), minimo: num($('#pr-mi', f).value), cores: $('#pr-cores', f).value };
       const st = $('#pr-st', f).value.trim();
       try {
         if (p) { if (st !== '') { d.stock = num(st); d.motivo = 'Contagem pela app'; } await api('atualizarProduto', Object.assign({ id: p.id }, d)); }
@@ -834,27 +867,33 @@ async function subFornecedores(alvo) {
   lista.forEach((p) => (porForn[p.fornecedor] = porForn[p.fornecedor] || []).push(p));
   alvo.innerHTML = `<div class="alerta medio" style="margin-bottom:10px">🧾 Produtos de amigos/fornecedores que vendes <b>sem ter stock</b>. Quando vendes, o sistema anota quanto deves ao fornecedor.</div>
     <button class="btn dourado" id="sf-novo" style="margin-bottom:12px">+ Produto de fornecedor</button>
-    ${Object.keys(porForn).sort().map((f) => `<div class="secao-titulo"><h3>${esc(f)}</h3></div><div class="cartao"><table class="tabela"><tr><th>Produto</th><th class="n">Dele</th><th class="n">Meu</th><th class="n">Lucro</th></tr>
-      ${porForn[f].map((p) => `<tr class="clicavel ${p.ativo ? '' : 'apagado'}" data-f="${esc(p.id)}"><td>${esc(p.produto)}</td><td class="n">${mt(p.precoFornecedor)}</td><td class="n">${mt(p.meuPreco)}</td><td class="n"><b>${mt(p.lucro)}</b><br><small>${String(p.margem).replace('.', ',')}%</small></td></tr>`).join('')}</table></div>`).join('') || '<div class="cartao vazio">Ainda não tens produtos de fornecedores.</div>'}`;
+    ${porForn['A definir'] ? `<div class="alerta medio" style="margin-bottom:10px">✏️ Há ${porForn['A definir'].length} produtos com fornecedor <b>"A definir"</b>. Toca num produto para pôr o nome do fornecedor certo.</div>` : ''}
+    ${Object.keys(porForn).sort((a, b) => (a === 'A definir') - (b === 'A definir') || a.localeCompare(b)).map((f) => `<div class="secao-titulo"><h3>${esc(f)}</h3></div><div class="cartao"><table class="tabela"><tr><th>Produto</th><th class="n">Dele</th><th class="n">Meu</th><th class="n">Lucro</th></tr>
+      ${porForn[f].map((p) => `<tr class="clicavel ${p.ativo ? '' : 'apagado'}" data-f="${esc(p.id)}"><td>${esc(p.produto)}${p.cores && p.cores.length ? '<br>' + coresResumo(p.cores) : ''}</td><td class="n">${mt(p.precoFornecedor)}</td><td class="n">${mt(p.meuPreco)}</td><td class="n"><b>${mt(p.lucro)}</b><br><small>${String(p.margem).replace('.', ',')}%</small></td></tr>`).join('')}</table></div>`).join('') || '<div class="cartao vazio">Ainda não tens produtos de fornecedores.</div>'}`;
   $('#sf-novo').onclick = () => modalProdutoFornecedor();
   $$('[data-f]', alvo).forEach((tr) => (tr.onclick = () => modalProdutoFornecedor(lista.find((p) => p.id === tr.dataset.f))));
 }
 function modalProdutoFornecedor(p) {
   folha(`<h3>${p ? esc(p.produto) : 'Produto de fornecedor'}</h3>
-    ${p ? `<p style="margin-top:-8px;color:var(--texto-2)">Fornecedor: <b>${esc(p.fornecedor)}</b></p>` : `<label class="campo"><span>Fornecedor (amigo)</span><input id="pf-f" placeholder="Nome"></label>
-    <label class="campo"><span>Telefone do fornecedor</span><input id="pf-tel" inputmode="tel"></label><label class="campo"><span>Produto</span><input id="pf-p"></label>`}
+    <label class="campo"><span>Fornecedor (amigo / loja onde compras)</span><input id="pf-f" placeholder="Nome" value="${esc(p && p.fornecedor !== 'A definir' ? p.fornecedor : '')}"></label>
+    <label class="campo"><span>Telefone do fornecedor</span><input id="pf-tel" inputmode="tel" value="${esc(p ? p.telefone : '')}"></label>
+    ${p ? '' : '<label class="campo"><span>Produto</span><input id="pf-p"></label>'}
     <label class="campo"><span>Outros nomes (opcional)</span><input id="pf-a" value="${esc(p ? p.apelidos : '')}"></label>
     <div class="linha-campos"><label class="campo"><span>Preço do fornecedor</span><input id="pf-pf" inputmode="decimal" value="${p ? p.precoFornecedor : ''}"></label>
       <label class="campo"><span>O meu preço</span><input id="pf-mp" inputmode="decimal" value="${p ? p.meuPreco : ''}"></label></div>
+    ${campoCores('pf-cores', p ? p.cores : [])}
     <div class="resumo-venda" id="pf-l"></div>
     <button class="btn dourado" id="pf-ok">Guardar</button>
     ${p ? `<button class="btn contorno" id="pf-at" style="margin-top:8px">${p.ativo ? 'Desativar' : 'Reativar'}</button>` : ''}`, (f) => {
     const l = () => { const a = num($('#pf-pf', f).value), b = num($('#pf-mp', f).value); $('#pf-l', f).innerHTML = `<div class="linha-flex"><span>O meu lucro por unidade</span><b>${mt(b - a)}${b ? ' (' + Math.round((b - a) / b * 100) + '%)' : ''}</b></div>`; };
     $('#pf-pf', f).oninput = l; $('#pf-mp', f).oninput = l; l();
+    ligarCampoCores(f, 'pf-cores');
     $('#pf-ok', f).onclick = async () => {
       try {
-        await api('guardarProdutoFornecedor', p ? { id: p.id, apelidos: $('#pf-a', f).value, precoFornecedor: num($('#pf-pf', f).value), meuPreco: num($('#pf-mp', f).value) }
-          : { fornecedor: $('#pf-f', f).value, telefone: $('#pf-tel', f).value, produto: $('#pf-p', f).value, apelidos: $('#pf-a', f).value, precoFornecedor: num($('#pf-pf', f).value), meuPreco: num($('#pf-mp', f).value) });
+        const forn = $('#pf-f', f).value.trim();
+        if (p && !forn && p.fornecedor !== 'A definir') throw new Error('Indica o fornecedor.');
+        await api('guardarProdutoFornecedor', p ? Object.assign({ id: p.id, apelidos: $('#pf-a', f).value, precoFornecedor: num($('#pf-pf', f).value), meuPreco: num($('#pf-mp', f).value), cores: $('#pf-cores', f).value, telefone: $('#pf-tel', f).value }, forn ? { fornecedor: forn } : {})
+          : { fornecedor: forn, telefone: $('#pf-tel', f).value, produto: $('#pf-p', f).value, apelidos: $('#pf-a', f).value, precoFornecedor: num($('#pf-pf', f).value), meuPreco: num($('#pf-mp', f).value), cores: $('#pf-cores', f).value });
         fecharFolha(); toast('Guardado.'); S.cache = {}; if (S.aba === 'stock') viewStock();
       } catch (e) { toast(e.message, true); }
     };

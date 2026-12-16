@@ -2,7 +2,7 @@
  * Guarda a "casca" da app para abrir sem rede. Os dados das lojas NUNCA são guardados aqui:
  * os pedidos ao Google Apps Script vão sempre à rede. */
 // Ao mudar a app: subir VERSAO aqui E o ?v= em index.html (styles.css e app.js) e em app.js (demo/*.js).
-const VERSAO = 'ponte-neg-v1.2.1';
+const VERSAO = 'ponte-neg-v1.3.0';
 const CASCA = ['./', './index.html', './styles.css?v=1.2.0', './app.js?v=1.2.0', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/logo.svg', './icons/lojas/ninho-logo.png'];
 
