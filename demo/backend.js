@@ -19,7 +19,7 @@
 const APP = {
   NOME: 'PONTE DA RIQUEZA Negócios',
   SLOGAN: 'O teu negócio, o teu controlo, o teu lucro.',
-  VERSAO: '1.3.0',
+  VERSAO: '1.4.0',
   MOEDA: 'MZN',
   SIMBOLO: 'MT',
   FUSO: 'Africa/Maputo'
@@ -42,7 +42,8 @@ const ABA = {
   CFG: 'CONFIGURAÇÕES',
   HIS: 'HISTÓRICO',
   REL: 'RELATÓRIOS',
-  PED: 'PEDIDOS'
+  PED: 'PEDIDOS',
+  CONF: 'CONFERÊNCIAS'
 };
 
 /** Cabeçalhos de cada aba. A ordem das colunas é usada em todo o código. */
@@ -64,6 +65,7 @@ CAB[ABA.CFG] = ['Chave', 'Valor', 'Descrição'];
 CAB[ABA.HIS] = ['Data', 'Loja', 'Ação', 'Entidade', 'ID', 'Detalhes', 'Origem'];
 CAB[ABA.REL] = ['Loja', 'Relatório', 'Indicador', 'Valor', 'Notas'];
 // Pedidos de serviços (ex.: convites Chesed). O valor, o pago e o que falta vêm da venda ligada.
+CAB[ABA.CONF] = ['ID', 'Loja', 'Data', 'Conta', 'Saldo Registado', 'Saldo Real', 'Diferença', 'Acerto', 'Notas', 'Origem', 'Criado Em'];
 CAB[ABA.PED] = ['Nº', 'Loja', 'Data Pedido', 'Cliente', 'Telefone', 'Evento', 'Data Evento', 'Serviço', 'Venda', 'Estado', 'Prazo Entrega', 'Link', 'Notas', 'Criado Em'];
 
 const TIPO = { ENT: 'ENTRADA', SAI: 'SAÍDA', TRF: 'TRANSFERÊNCIA' };
@@ -85,7 +87,9 @@ const CAT_SIS = {
   PAG_FORN: 'Pagamento a fornecedor',
   LEV_DONO: 'Levantamento do dono',
   OUTRAS_DES: 'Outras despesas',
-  TRF: 'Transferência'
+  TRF: 'Transferência',
+  SOBRA: 'Sobra na conferência',
+  FALTA: 'Falta na conferência'
 };
 
 /** Configurações por omissão (aba CONFIGURAÇÕES). Segredos NUNCA ficam aqui: vão para as Propriedades do Script. */
@@ -93,6 +97,7 @@ const CFG_PADRAO = [
   ['MOEDA', 'MZN', 'Moeda (Metical moçambicano)'],
   ['FUSO_HORARIO', 'Africa/Maputo', 'Fuso horário'],
   ['CONTA_PADRAO', 'Carteira', 'Conta usada quando a mensagem não indica conta'],
+  ['DIAS_CONFERENCIA', '7', 'Avisar para conferir o dinheiro de cada conta ao fim de N dias'],
   ['GEMINI_ATIVO', 'SIM', 'SIM = usar Gemini; NÃO = usar só o motor de regras'],
   ['GEMINI_MODELO', 'gemini-3.5-flash-lite', 'Modelo Gemini (camada gratuita). Pode ser alterado se a Google mudar os nomes'],
   ['CONFIANCA_MINIMA', '0.75', 'Abaixo deste valor o assistente pede confirmação'],
@@ -143,7 +148,10 @@ const CATEGORIAS_PADRAO = [
   ['Taxas M-Pesa e banco', TIPO.SAI, 'DESPESA', 'taxa,taxas,tarifa,tarifas,comissao bancaria,custo de envio', '🏦'],
   ['Material e equipamento', TIPO.SAI, 'DESPESA', 'equipamento,prateleira,manequim,impressora,material,cabide,cabides', '🧰'],
   [CAT_SIS.OUTRAS_DES, TIPO.SAI, 'DESPESA', '', '📎'],
-  [CAT_SIS.TRF, TIPO.TRF, 'OUTRO', 'transferi,transferencia,passei,movi', '🔁']
+  [CAT_SIS.TRF, TIPO.TRF, 'OUTRO', 'transferi,transferencia,passei,movi', '🔁'],
+  // Acertos da conferência: a falta conta como despesa (dinheiro que saiu sem registo); a sobra não conta como lucro.
+  [CAT_SIS.SOBRA, TIPO.ENT, 'AJUSTE', '', '🔍'],
+  [CAT_SIS.FALTA, TIPO.SAI, 'DESPESA', '', '🔍']
 ];
 
 /** Contas iniciais de CADA loja (típicas em Moçambique). */
@@ -1802,6 +1810,7 @@ function alertas_() {
     out.push({ nivel: 'alto', texto: '⚠️ A conta ' + c.nome + ' está negativa (' + mt_(c.saldo) + '). Falta registar alguma entrada?' });
   });
   if (resolverLoja_(loja_()).tipo === TIPO_LOJA.SERV) alertasPedidos_().forEach(function (a) { out.push(a); });
+  alertasConferencia_().forEach(function (a) { out.push(a); });
   return out;
 }
 
@@ -1988,6 +1997,295 @@ function alertasPedidos_() {
     else if (p.dataEvento && p.dataEvento <= em3) out.push({ nivel: 'alto', texto: '💌 Evento de ' + p.cliente + ' é a ' + p.dataEvento.split('-').reverse().join('/') + ' e o convite ainda não foi entregue' });
   });
   return out;
+}
+
+// ======================================================================
+// Conferencia.gs
+// ======================================================================
+/**
+ * Conferencia.gs — conferir o dinheiro real de cada conta com o que está registado,
+ * e ler as SMS do M-Pesa / e-Mola / mKesh / banco para registar sem escrever.
+ *
+ * Nada aqui liga ao M-Pesa: o Filipe cola o texto da SMS que recebeu e a app só lê esse texto.
+ */
+
+/* ============================ Conferência ============================ */
+
+function conferencias_() {
+  return daLoja_(ABA.CONF).map(function (r) {
+    return {
+      id: r['ID'], data: fmtData_(r['Data']), conta: String(r['Conta']), saldoRegistado: num_(r['Saldo Registado']), saldoReal: num_(r['Saldo Real']),
+      diferenca: num_(r['Diferença']), acerto: String(r['Acerto'] || ''), notas: String(r['Notas'] || ''),
+      criado: r['Criado Em'] instanceof Date ? r['Criado Em'].getTime() : 0
+    };
+  }).sort(function (a, b) { return b.criado - a.criado || (a.data < b.data ? 1 : -1); });
+}
+
+function diasDesde_(iso) {
+  if (!iso) return null;
+  const a = new Date(iso + 'T12:00:00'), b = new Date(hoje_() + 'T12:00:00');
+  return Math.round((b - a) / 86400000);
+}
+
+/** Estado de cada conta: saldo na app, última conferência e se já está na altura de conferir. */
+function estadoConferencia_() {
+  const lista = conferencias_();
+  const limite = Number(cfg_('DIAS_CONFERENCIA', 7)) || 7;
+  const mov = caixa_().filter(function (m) { return m.estado === ESTADO.ATIVO; });
+  return saldos_().contas.map(function (c) {
+    const ult = lista.filter(function (x) { return x.conta === c.nome; })[0] || null;
+    const usada = c.inicial !== 0 || mov.some(function (m) { return m.conta === c.nome || m.contaDestino === c.nome; });
+    const dias = ult ? diasDesde_(ult.data) : null;
+    return {
+      conta: c.nome, tipo: c.tipo, saldo: c.saldo, usada: usada,
+      ultima: ult ? { data: ult.data, saldoReal: ult.saldoReal, diferenca: ult.diferenca, acertada: !!ult.acerto } : null,
+      dias: dias, atrasada: usada && (dias === null || dias >= limite)
+    };
+  });
+}
+
+/**
+ * Conferir uma conta: d {conta, saldoReal, acertar, notas, data}.
+ * Grava a conferência. Se houver diferença e acertar === true, lança um movimento de acerto
+ * (Sobra/Falta na conferência) para a app ficar igual ao dinheiro real.
+ */
+function conferirConta_(d, origem) {
+  return comBloqueio_(function () {
+    const conta = resolverConta_(d.conta);
+    if (!conta) throw new Error('Conta desconhecida: ' + (d.conta || ''));
+    if (d.saldoReal === undefined || d.saldoReal === null || String(d.saldoReal).trim() === '') throw new Error('Escreve quanto dinheiro tens de verdade em ' + conta + '.');
+    const real = arred_(d.saldoReal);
+    if (!isFinite(real)) throw new Error('Valor inválido.');
+    if (real < 0) throw new Error('O dinheiro real não pode ser negativo.');
+    const registado = (saldos_().contas.filter(function (c) { return c.nome === conta; })[0] || { saldo: 0 }).saldo;
+    const dif = arred_(real - registado);
+    const data = dataValida_(d.data);
+    const notas = textoSeguro_(d.notas, 120);
+    const id = novoId_('CF');
+    let acerto = '';
+    if (Math.abs(dif) >= 0.01 && d.acertar === true) {
+      const m = registarCaixa_({
+        tipo: dif > 0 ? TIPO.ENT : TIPO.SAI, valor: Math.abs(dif), categoria: dif > 0 ? CAT_SIS.SOBRA : CAT_SIS.FALTA,
+        conta: conta, data: data, descricao: 'Acerto da conferência de ' + conta + (notas ? ' · ' + notas : ''), referencia: id
+      }, origem);
+      acerto = m.id;
+    }
+    inserirLinha_(ABA.CONF, [id, loja_(), dataDeTexto_(data), conta, registado, real, dif, acerto, notas, origem || 'APP', agora_()]);
+    auditar_('CONFERIR', 'CONTA', id, conta + ': registado ' + mt_(registado) + ' · real ' + mt_(real) + ' · diferença ' + mt_(dif) + (acerto ? ' (acertado)' : ''), origem);
+    return { id: id, conta: conta, data: data, saldoRegistado: registado, saldoReal: real, diferenca: dif, certo: Math.abs(dif) < 0.01, acertado: !!acerto };
+  });
+}
+
+/** Avisos para o Início: contas que já passaram o prazo de conferência e a última diferença não acertada. */
+function alertasConferencia_() {
+  const out = [];
+  const atrasadas = estadoConferencia_().filter(function (c) { return c.atrasada; });
+  if (atrasadas.length) {
+    out.push({ nivel: 'medio', texto: '🔍 Confere o dinheiro real: ' + atrasadas.map(function (c) { return c.conta + (c.dias === null ? ' (nunca)' : ' (há ' + c.dias + ' dias)'); }).join(', ') + '. Vê em Mais → Conferir contas.' });
+  }
+  estadoConferencia_().forEach(function (c) {
+    if (c.ultima && !c.ultima.acertada && Math.abs(c.ultima.diferenca) >= 0.01 && !c.atrasada) {
+      out.push({ nivel: 'medio', texto: '🔍 Na última conferência do ' + c.conta + ' havia ' + (c.ultima.diferenca > 0 ? 'a mais ' : 'a menos ') + mt_(Math.abs(c.ultima.diferenca)) + '. Encontraste o motivo?' });
+    }
+  });
+  return out;
+}
+
+/* ============================ SMS de dinheiro ============================ */
+
+/** Converte "1,500.00", "1.500,00", "1500" ou "1 500,00" num número. */
+function valorSms_(s) {
+  const n = normalizarNumero_(String(s || '').replace(/\s/g, ''));
+  return n === null ? null : Math.round(n * 100) / 100;
+}
+
+const RE_VALOR_SMS = '(\\d{1,3}(?:[ .,]\\d{3})*(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)';
+
+/** Parece uma SMS de dinheiro? (tem MT e uma palavra de operação) */
+function pareceSms_(texto) {
+  const t = semAcentos_(texto);
+  return /\d/.test(t) && /\b(mt|mzn)\b|\d(mt|mzn)\b/.test(t) &&
+    /(confirmad|recebeste|recebeu|transferiste|transferido|enviaste|pagaste|levantaste|levantamento|saldo|id da transac|transacao|debitad|creditad|depositad)/.test(t);
+}
+
+/** Lê o texto de uma SMS e devolve o que lá está. Não regista nada. */
+function lerSms_(texto) {
+  const orig = String(texto || '').replace(/\s+/g, ' ').trim();
+  if (!orig) throw new Error('Cola o texto da SMS.');
+  if (orig.length > 1000) throw new Error('Texto demasiado longo: cola só uma SMS de cada vez.');
+  const t = semAcentos_(orig);
+
+  // Conta
+  let conta = null;
+  if (/m-?pesa|vodacom/.test(t)) conta = 'M-Pesa';
+  else if (/e-?mola|movitel/.test(t)) conta = 'e-Mola';
+  else if (/m-?kesh|tmcel/.test(t)) conta = 'mKesh';
+  else if (/\b(bci|bim|millennium|standard bank|absa|moza|fnb|banco|conta n|nib)\b/.test(t)) conta = 'Banco';
+  if (conta) conta = resolverConta_(conta) || conta;
+
+  // Operação: a primeira palavra de entrada ou saída que aparece
+  const ENT = /(recebeste|recebeu|recebido|foi creditad|creditad[oa]|depositad[oa]|deposito de|entrada de|reembolso)/;
+  const SAI = /(transferiste|enviaste|enviou|pagaste|efectuou o pagamento|efetuou o pagamento|pagamento de|pagou|levantaste|levantou|levantamento|compraste|comprou|debitad[oa]|transferencia de .* para)/;
+  const me = t.match(ENT), ms = t.match(SAI);
+  let tipo = null;
+  if (me && (!ms || me.index <= ms.index)) tipo = TIPO.ENT; else if (ms) tipo = TIPO.SAI;
+  const palavra = tipo === TIPO.ENT ? me[1] : (ms ? ms[1] : '');
+  let subtipo = tipo === TIPO.ENT ? 'recebimento' : 'pagamento';
+  if (/levant/.test(palavra)) subtipo = 'levantamento';
+  else if (tipo === TIPO.SAI && /(credito|recarga|megas|pacote|bundle|voucher)/.test(t)) subtipo = 'recarga';
+  else if (tipo === TIPO.SAI && /(transferiste|enviaste|enviou|transferencia)/.test(palavra)) subtipo = 'transferencia';
+
+  // Valor principal: o primeiro valor em MT depois da palavra da operação (ou o primeiro do texto)
+  const reMt = new RegExp(RE_VALOR_SMS + '\\s*(?:mt|mzn)\\b|(?:mt|mzn)\\s*' + RE_VALOR_SMS, 'g');
+  const valores = [];
+  let m;
+  while ((m = reMt.exec(t)) !== null) valores.push({ i: m.index, n: valorSms_(m[1] || m[2]) });
+  const inicioOp = me && tipo === TIPO.ENT ? me.index : (ms ? ms.index : 0);
+  const pegar = function (re) { const x = t.match(re); return x ? valorSms_(x[x.length - 1]) : null; };
+  const saldo = pegar(new RegExp('(?:novo saldo|saldo actual|saldo atual|saldo disponivel|o (?:teu|seu) saldo(?: m-?pesa| e-?mola)?(?: e| é)?|saldo)[^0-9]{0,30}' + RE_VALOR_SMS));
+  const taxa = pegar(new RegExp('(?:taxa|tarifa|custo da transac\\w*|comissao|encargos?)[^0-9]{0,25}' + RE_VALOR_SMS));
+  const principal = valores.filter(function (v) { return v.i >= inicioOp && v.n !== saldo && v.n !== taxa; })[0] ||
+    valores.filter(function (v) { return v.n !== saldo && v.n !== taxa; })[0] || valores[0];
+  const valor = principal ? principal.n : null;
+
+  // Referência (código da transação)
+  let referencia = '';
+  const r1 = orig.match(/(?:confirmad[oa]|confirma[cç][aã]o|id da transa[cç][aã]o|transa[cç][aã]o(?: id| n\.?[ºo]?)?|ref(?:er[eê]ncia)?\.?|c[oó]digo)\s*[:\-#]?\s*([A-Za-z0-9]{6,20})/i);
+  if (r1 && /\d/.test(r1[1])) referencia = r1[1].toUpperCase();
+
+  // Pessoa e telefone: "de 258841234567 - JOAO MACUACUA", "para Maria Silva", "a Loja X"
+  let telefone = '', pessoa = '';
+  const tel = orig.match(/(?:\+?258)?\s?(8[2-7]\d{7})\b/);
+  if (tel) telefone = tel[1];
+  const reNome = tipo === TIPO.ENT ? /\b(?:de|do|da)\s+(?:(?:n[uú]mero|celular|telefone|conta)\s+)?(?:\+?258)?\s?(?:8[2-7]\d{7})?\s*[-–,]?\s*([A-ZÀ-Ý][A-Za-zÀ-ÿ']+(?:\s+[A-ZÀ-Ý][A-Za-zÀ-ÿ']+){0,3})/
+    : /\b(?:para|a|ao|à)\s+(?:(?:n[uú]mero|celular|telefone|conta)\s+)?(?:\+?258)?\s?(?:8[2-7]\d{7})?\s*[-–,]?\s*([A-ZÀ-Ý][A-Za-zÀ-ÿ']+(?:\s+[A-ZÀ-Ý][A-Za-zÀ-ÿ']+){0,3})/;
+  const nm = orig.match(reNome);
+  if (nm && !/^(M-?Pesa|MPesa|E-?Mola|Vodacom|Movitel|MT|MZN|Conta|Saldo|Taxa|Agente)$/i.test(nm[1])) {
+    pessoa = nm[1].split(/\s+/).filter(function (w, i, arr) { return !/^(em|aos|as|no|na|com|do|da|de)$/i.test(w); })
+      .reduce(function (acc, w) { if (acc.parar || /^(saldo|novo|taxa|custo|valor|data|hora|mt|mzn|id|ref)$/i.test(w)) { acc.parar = true; return acc; } acc.l.push(w); return acc; }, { l: [], parar: false }).l.slice(0, 3)
+      .map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase(); }).join(' ');
+  }
+
+  // Data
+  let data = hoje_();
+  const dm = orig.match(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})\b/);
+  if (dm) {
+    const ano = dm[3].length === 2 ? '20' + dm[3] : dm[3];
+    const iso = ano + '-' + ('0' + dm[2]).slice(-2) + '-' + ('0' + dm[1]).slice(-2);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(iso) && iso <= hoje_()) data = iso;
+  }
+
+  if (!tipo || !(valor > 0)) {
+    return { ok: false, conta: conta, valor: valor, referencia: referencia, saldo: saldo,
+      erro: 'Não consegui perceber se o dinheiro entrou ou saiu, ou qual foi o valor. Regista à mão ou escreve ao assistente (ex.: "recebi 1.500 no M-Pesa da Rita").' };
+  }
+
+  const jaRegistada = !!referencia && smsJaRegistada_(referencia);
+  const saldoApp = conta ? ((saldos_().contas.filter(function (c) { return c.nome === conta; })[0] || {}).saldo) : null;
+
+  // Sugestões do que esta operação pode ser
+  const sugestoes = [];
+  const abertos = fiados_().filter(function (f) { return f.estado === 'ABERTA' && f.restante > 0.001; });
+  const daPessoa = function (tipoF) {
+    if (!pessoa) return null;
+    const n = semAcentos_(pessoa);
+    const f = abertos.filter(function (x) {
+      const p = semAcentos_(x.pessoa);
+      return x.tipo === tipoF && (p === n || p.split(' ')[0] === n.split(' ')[0]);
+    });
+    const restante = arred_(f.reduce(function (s, x) { return s + x.restante; }, 0));
+    // só sugere quando o valor da SMS cabe no que está em aberto (senão o pagamento falharia)
+    return f.length && valor <= restante + 0.001 ? { pessoa: f[0].pessoa, restante: restante } : null;
+  };
+  if (tipo === TIPO.ENT) {
+    const fi = daPessoa(FIADO.REC);
+    if (fi) sugestoes.push({ como: 'fiado', titulo: fi.pessoa + ' a pagar o que deve (' + mt_(fi.restante) + ')', pessoa: fi.pessoa });
+    sugestoes.push({ como: 'venda', titulo: 'Uma venda (escolhes os produtos)' });
+    sugestoes.push({ como: 'entrada', titulo: 'Outra entrada (dinheiro do dono, reembolso…)' });
+  } else {
+    const fi = daPessoa(FIADO.PAG);
+    if (fi) sugestoes.push({ como: 'fiado', titulo: 'Pagamento a ' + fi.pessoa + ' (deves ' + mt_(fi.restante) + ')', pessoa: fi.pessoa });
+    if (subtipo === 'levantamento') sugestoes.push({ como: 'transferencia', titulo: 'Levantei para a Carteira (dinheiro vivo)' });
+    if (subtipo === 'recarga') sugestoes.push({ como: 'despesa', titulo: 'Despesa: Comunicações', categoria: 'Comunicações' });
+    sugestoes.push({ como: 'despesa', titulo: 'Despesa da loja (escolhes a categoria)' });
+    sugestoes.push({ como: 'dono', titulo: 'Levantamento do dono (para mim)' });
+    if (subtipo !== 'levantamento') sugestoes.push({ como: 'transferencia', titulo: 'Passei para outra conta minha' });
+  }
+
+  return {
+    ok: true, conta: conta, tipo: tipo, subtipo: subtipo, valor: valor, taxa: taxa || 0, saldo: saldo, saldoApp: saldoApp,
+    referencia: referencia, pessoa: pessoa, telefone: telefone, data: data, jaRegistada: jaRegistada, sugestoes: sugestoes
+  };
+}
+
+/** A referência já aparece num movimento ou numa venda? */
+function smsJaRegistada_(ref) {
+  const r = 'SMS ' + String(ref).toUpperCase();
+  return caixa_().some(function (m) { return m.estado === ESTADO.ATIVO && m.descricao.indexOf(r) >= 0; }) ||
+    daLoja_(ABA.VEN).some(function (v) { return v['Estado'] !== ESTADO.ANULADA && String(v['Notas'] || '').indexOf(r) >= 0; });
+}
+
+/**
+ * Regista uma SMS já lida. d: {texto, como: fiado|entrada|despesa|dono|transferencia, categoria, contaDestino, pessoa, descricao, conta, forcar}
+ * (a venda faz-se pelo ecrã de venda, com notas "SMS <ref>").
+ * A taxa da SMS é registada como despesa "Taxas M-Pesa e banco".
+ */
+function registarSms_(d, origem) {
+  const s = lerSms_(d.texto);
+  if (!s.ok) throw new Error(s.erro);
+  if (s.jaRegistada && !d.forcar) { const e = new Error('Esta SMS (' + s.referencia + ') já foi registada.'); e.duplicado = true; throw e; }
+  const conta = resolverConta_(d.conta || s.conta);
+  if (!conta) throw new Error('Não percebi de que conta é esta SMS. Escolhe a conta.');
+  const marca = s.referencia ? 'SMS ' + s.referencia : 'SMS';
+  const desc = function (txt) { return textoSeguro_(txt + ' · ' + marca + (s.pessoa ? ' · ' + s.pessoa : ''), 120); };
+  const feitos = [];
+  if (d.como === 'fiado') {
+    const antes = {};
+    caixa_().forEach(function (m) { antes[m.id] = true; });
+    pagarFiado_({ pessoa: d.pessoa || s.pessoa, tipo: s.tipo === TIPO.ENT ? FIADO.REC : FIADO.PAG, valor: s.valor, conta: conta, data: s.data }, origem);
+    // marca a referência da SMS nos movimentos que o pagamento criou (para não registar a mesma SMS duas vezes)
+    comBloqueio_(function () {
+      caixa_().filter(function (m) { return !antes[m.id]; })
+        .forEach(function (m) { atualizarLinha_(ABA.CAI, m._linha, { 'Descrição': textoSeguro_(m.descricao + ' · ' + marca, 120) }); });
+    });
+    feitos.push('fiado');
+  } else {
+    let mov;
+    if (d.como === 'transferencia') {
+      const destino = resolverConta_(d.contaDestino || 'Carteira');
+      if (s.tipo === TIPO.ENT) mov = { tipo: TIPO.TRF, valor: s.valor, conta: destino, contaDestino: conta, descricao: desc('Transferência para ' + conta) };
+      else mov = { tipo: TIPO.TRF, valor: s.valor, conta: conta, contaDestino: destino, descricao: desc(s.subtipo === 'levantamento' ? 'Levantamento para ' + destino : 'Transferência para ' + destino) };
+    } else if (d.como === 'dono') {
+      mov = { tipo: s.tipo, valor: s.valor, conta: conta, categoria: s.tipo === TIPO.ENT ? CAT_SIS.ENT_DONO : CAT_SIS.LEV_DONO, descricao: desc(d.descricao || (s.tipo === TIPO.ENT ? 'Entrada do dono' : 'Levantamento do dono')) };
+    } else if (d.como === 'entrada' || d.como === 'despesa') {
+      if ((d.como === 'entrada') !== (s.tipo === TIPO.ENT)) throw new Error(s.tipo === TIPO.ENT ? 'Esta SMS é de dinheiro que ENTROU.' : 'Esta SMS é de dinheiro que SAIU.');
+      mov = { tipo: s.tipo, valor: s.valor, conta: conta, categoria: d.categoria || (s.tipo === TIPO.ENT ? CAT_SIS.OUTRAS_ENT : CAT_SIS.OUTRAS_DES), descricao: desc(d.descricao || (s.tipo === TIPO.ENT ? 'Entrada' : 'Despesa')) };
+    } else throw new Error('Escolhe o que é esta operação.');
+    mov.data = s.data; mov.forcar = true;
+    registarMovimento_(mov, origem);
+    feitos.push(d.como);
+  }
+  if (s.taxa > 0) {
+    registarMovimento_({ tipo: TIPO.SAI, valor: s.taxa, conta: conta, categoria: 'Taxas M-Pesa e banco', data: s.data, descricao: textoSeguro_('Taxa · ' + marca, 120), forcar: true }, origem);
+    feitos.push('taxa');
+  }
+  const saldoApp = (saldos_().contas.filter(function (c) { return c.nome === conta; })[0] || {}).saldo;
+  return {
+    ok: true, conta: conta, valor: s.valor, taxa: s.taxa, referencia: s.referencia, feitos: feitos,
+    saldoSms: s.saldo, saldoApp: saldoApp, bate: s.saldo === null ? null : Math.abs(arred_(s.saldo - saldoApp)) < 0.01
+  };
+}
+
+/** Texto curto para o assistente quando lhe colam uma SMS. */
+function respostaSms_(s) {
+  if (!s.ok) return '🤔 ' + s.erro;
+  let txt = '📩 *SMS ' + (s.conta || '') + '*' + (s.referencia ? ' · ' + s.referencia : '') + '\n' +
+    (s.tipo === TIPO.ENT ? '📥 Entrou ' : '📤 Saiu ') + '*' + mt_(s.valor) + '*' + (s.pessoa ? (s.tipo === TIPO.ENT ? ' de ' : ' para ') + s.pessoa : '') +
+    (s.taxa ? '\n🏦 Taxa: ' + mt_(s.taxa) : '') + '\n📅 ' + s.data.split('-').reverse().join('/');
+  if (s.saldo !== null && s.saldo !== undefined) txt += '\n💼 Saldo na SMS: ' + mt_(s.saldo) + (s.saldoApp !== null && s.saldoApp !== undefined ? ' · na app (antes de registar): ' + mt_(s.saldoApp) : '');
+  if (s.jaRegistada) txt += '\n\n⚠️ Esta SMS já foi registada antes.';
+  else txt += '\n\nToca abaixo no que é esta operação.';
+  return txt;
 }
 
 // ======================================================================
@@ -2739,6 +3037,11 @@ function processarMensagem_(texto, origem, canal) {
     if (PALAVRAS_SIM.test(t)) { const p = JSON.parse(pendente); return executar_(p.r, origem, canal, true, p.forcar); }
     if (PALAVRAS_NAO.test(t)) return { resposta: '❌ Cancelado. Nada foi registado.', acao: 'cancelado' };
   }
+  // SMS do M-Pesa / e-Mola colada no chat: mostra o que diz e a app pergunta o que é.
+  if (pareceSms_(texto)) {
+    const s = lerSms_(texto);
+    if (s.ok) return { resposta: respostaSms_(s), acao: 'sms', dados: Object.assign({ texto: texto }, s) };
+  }
   return executar_(interpretar_(texto), origem, canal, false, false);
 }
 
@@ -3153,7 +3456,7 @@ function exportarCsv_(d) {
  * Restaurar pela app só mexe nos dados da loja com que entraste (a outra loja fica intacta).
  */
 
-const ABAS_COM_LOJA = [ABA.PRO, ABA.FOR, ABA.AMI, ABA.VEN, ABA.IVE, ABA.COM, ABA.ICO, ABA.CAI, ABA.FIA, ABA.CTT, ABA.CON, ABA.PED];
+const ABAS_COM_LOJA = [ABA.PRO, ABA.FOR, ABA.AMI, ABA.VEN, ABA.IVE, ABA.COM, ABA.ICO, ABA.CAI, ABA.FIA, ABA.CTT, ABA.CON, ABA.PED, ABA.CONF];
 
 function pastaBackups_() {
   const id = props_().getProperty('PASTA_BACKUP_ID');
@@ -3359,6 +3662,10 @@ function rotear_(c) {
     case 'relatorio': return gerarRelatorioMensal_(d.mes);
     case 'exportar': return exportarCsv_(d);
     case 'alertas': return alertas_();
+    case 'conferencias': return { contas: estadoConferencia_(), historico: conferencias_().slice(0, 40), dias: Number(cfg_('DIAS_CONFERENCIA', 7)) || 7 };
+    case 'conferir': return conferirConta_(d, 'APP');
+    case 'lerSms': return lerSms_(String(d.texto || ''));
+    case 'registarSms': return registarSms_(d, 'APP');
 
     // Loja e sistema
     case 'loja': return lojaInfo_();
