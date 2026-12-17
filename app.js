@@ -127,7 +127,7 @@ const Demo = {
   pronto() {
     if (this._p) return this._p;
     const carregar = (src) => new Promise((ok, falha) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => falha(new Error('Falha ao carregar a demonstração.')); document.head.appendChild(s); });
-    this._p = carregar('demo/gas-mock.js?v=1.3.0').then(() => carregar('demo/backend.js?v=1.3.0')).then(() => this.semear());
+    this._p = carregar('demo/gas-mock.js?v=1.4.0').then(() => carregar('demo/backend.js?v=1.4.0')).then(() => this.semear());
     return this._p;
   },
   chamar(acao, dados, token) {
@@ -385,11 +385,13 @@ function menuRegistar() {
     <button data-a="entrada"><span>🟢</span>Meti dinheiro</button>
     <button data-a="produto"><span>➕</span>Produto novo</button>
     <button data-a="fornecedor"><span>🧾</span>Produto de fornecedor</button>
+    <button data-a="sms"><span>📩</span>Colar SMS M-Pesa</button>
+    <button data-a="conferir"><span>🔍</span>Conferir dinheiro</button>
   </div>`, (f) => $$('[data-a]', f).forEach((b) => (b.onclick = () => {
     const a = b.dataset.a;
     ({ venda: () => modalVenda(), compra: () => modalCompra(), despesa: () => modalMovimento('despesa'), levantamento: () => modalMovimento('levantamento'),
       entrada: () => modalMovimento('entrada'), transferencia: () => modalMovimento('transferencia'), amigo: () => modalEntregarAmigo(),
-      fiado: () => irFiado(), produto: () => modalProduto(), fornecedor: () => modalProdutoFornecedor() })[a]();
+      fiado: () => irFiado(), produto: () => modalProduto(), fornecedor: () => modalProdutoFornecedor(), sms: () => modalSms(), conferir: () => irConferir() })[a]();
   })));
 }
 function irFiado() { fecharFolha(); S.sub.vendas = 'fiado'; ir('vendas'); }
@@ -563,7 +565,9 @@ async function modalVenda(pre) {
   try {
     [prods, forn, amigos, contactos] = await Promise.all([obter('produtos', 'produtos'), obter('fornecedores', 'fornecedores'), obter('amigos', 'amigos'), obter('contactos', 'contactos')]);
   } catch (e) { toast(e.message, true); return; }
-  const V = { itens: [], cliente: '', telefone: '', revenda: false, descTipo: 'mt', desc: '', conta: 'Carteira', pagoTudo: true, pago: '', vendidoPor: (pre && pre.vendidoPor) || '', data: hojeISO() };
+  const V = { itens: [], cliente: '', telefone: '', revenda: false, descTipo: 'mt', desc: '', conta: 'Carteira', pagoTudo: true, pago: '', vendidoPor: (pre && pre.vendidoPor) || '', data: hojeISO(), notas: '' };
+  const sms = pre && pre.sms;
+  if (sms) Object.assign(V, { cliente: sms.pessoa || '', telefone: sms.telefone || '', conta: sms.conta || 'M-Pesa', data: sms.data || hojeISO(), notas: sms.referencia ? 'SMS ' + sms.referencia : '' });
   const revendedores = contactos.filter((x) => x.tipo === 'REVENDEDOR').map((x) => x.nome.toLowerCase());
   const catalogo = () => {
     if (V.vendidoPor) {
@@ -575,6 +579,7 @@ async function modalVenda(pre) {
   };
   const precoBase = (p) => (V.revenda && p.revenda > 0 ? p.revenda : p.preco);
   const f = folha(`<h3>${V.vendidoPor ? 'Venda feita por amigo' : 'Nova venda'}</h3>
+    ${sms ? `<div class="alerta medio">📩 Da SMS ${esc(sms.conta || '')}: recebeste <b>${mt(sms.valor)}</b>${sms.pessoa ? ' de ' + esc(sms.pessoa) : ''}. Junta os produtos; o total deve dar ${mt(sms.valor)}.</div>` : ''}
     <label class="campo"><span>Quem vendeu?</span><select id="nv-por"><option value="">Eu (a loja)</option>${amigos.filter((a) => a.itens.some((i) => i.comAmigo > 0)).map((a) => `<option ${a.amigo === V.vendidoPor ? 'selected' : ''}>${esc(a.amigo)}</option>`).join('')}</select></label>
     <div class="busca-linha"><input id="nv-busca" placeholder="🔍 Procurar produto…" autocomplete="off"></div>
     <div class="seletor-produtos" id="nv-lista"></div>
@@ -655,7 +660,7 @@ async function modalVenda(pre) {
     const b = $('#nv-ok', f); b.disabled = true; b.textContent = 'A registar…';
     const dados = {
       itens: V.itens.map((i) => ({ produtoId: i.id, quantidade: i.qtd, preco: num(i.preco), cor: i.cor || undefined })), cliente: V.cliente.trim(), telefone: V.telefone.trim(),
-      revenda: V.revenda, conta: V.conta, data: V.data, vendidoPor: V.vendidoPor || undefined,
+      revenda: V.revenda, conta: V.conta, data: V.data, vendidoPor: V.vendidoPor || undefined, notas: V.notas || undefined,
       desconto: V.descTipo === 'mt' ? num(V.desc) : undefined, descontoPct: V.descTipo === 'pct' ? num(V.desc) : undefined,
       pago: V.pagoTudo ? undefined : num(V.pago), recebido: V.vendidoPor ? V.pagoTudo : undefined
     };
@@ -1023,9 +1028,11 @@ function menuRegistarServicos() {
     <button data-a="transferencia"><span>🔁</span>Transferência</button>
     <button data-a="entrada"><span>🟢</span>Meti dinheiro</button>
     <button data-a="servico"><span>➕</span>Serviço novo</button>
+    <button data-a="sms"><span>📩</span>Colar SMS M-Pesa</button>
+    <button data-a="conferir"><span>🔍</span>Conferir dinheiro</button>
   </div>`, (f) => $$('[data-a]', f).forEach((b) => (b.onclick = () => {
     ({ pedido: () => modalPedido(), venda: () => modalVenda(), despesa: () => modalMovimento('despesa'), levantamento: () => modalMovimento('levantamento'),
-      entrada: () => modalMovimento('entrada'), transferencia: () => modalMovimento('transferencia'), fiado: () => irFiado(), servico: () => modalServico() })[b.dataset.a]();
+      entrada: () => modalMovimento('entrada'), transferencia: () => modalMovimento('transferencia'), fiado: () => irFiado(), servico: () => modalServico(), sms: () => modalSms(), conferir: () => irConferir() })[b.dataset.a]();
   })));
 }
 async function viewPedidos() {
@@ -1167,10 +1174,24 @@ function viewAssistente() {
   const c = $('#conteudo');
   c.innerHTML = `<div class="chat"><div class="mensagens" id="msgs"></div>
     <div class="chips" id="chips">${(servicos() ? ['Vendi 1 convite encanto à Ana por M-Pesa', 'Quanto lucrei este mês?', 'Quem me deve?', 'Mais vendidos', 'Paguei 500 de domínio', 'ajuda'] : ['Vendi 2 nenecas a 2.000 por M-Pesa', 'Quanto lucrei este mês?', 'Quem me deve?', 'Mais vendidos', 'Stock com amigos', 'Paguei 300 de anúncios', 'ajuda']).map((t) => `<button>${esc(t)}</button>`).join('')}</div>
-    <form class="compor" id="compor"><input id="txt" autocomplete="off" placeholder="Escreve como falas…" enterkeyhint="send"><button aria-label="Enviar">➤</button></form></div>`;
+    <form class="compor" id="compor"><button type="button" class="mic" id="mic" aria-label="Falar">🎤</button><input id="txt" autocomplete="off" placeholder="Escreve, fala 🎤 ou cola a SMS…" enterkeyhint="send"><button aria-label="Enviar">➤</button></form></div>`;
   desenharChat();
   $$('#chips button').forEach((b) => (b.onclick = () => enviar(b.textContent)));
   $('#compor').onsubmit = (e) => { e.preventDefault(); const t = $('#txt').value.trim(); if (t) { $('#txt').value = ''; enviar(t); } };
+  $('#mic').onclick = ouvir;
+}
+/** Falar ao assistente: usa o reconhecimento de voz do telemóvel (Chrome/Android; no iPhone, o microfone do teclado). */
+function ouvir() {
+  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Rec) { toast('Este telemóvel não deixa a app ouvir. Toca na caixa de texto e usa o 🎤 do teclado.'); $('#txt').focus(); return; }
+  if (S.ouvindo) { S.ouvindo.stop(); return; }
+  const r = new Rec(); r.lang = 'pt-PT'; r.interimResults = true; r.maxAlternatives = 1;
+  const b = $('#mic'); b.classList.add('a-ouvir'); $('#txt').placeholder = 'A ouvir… fala agora';
+  let final = '';
+  r.onresult = (e) => { let t = ''; for (let i = 0; i < e.results.length; i++) { t += e.results[i][0].transcript; if (e.results[i].isFinal) final = t; } $('#txt').value = t; };
+  r.onerror = (e) => { if (e.error === 'not-allowed') toast('Autoriza o microfone para a app (no cadeado da barra de endereço).', true); else if (e.error !== 'no-speech' && e.error !== 'aborted') toast('Não percebi. Tenta outra vez.', true); };
+  r.onend = () => { S.ouvindo = null; b.classList.remove('a-ouvir'); $('#txt').placeholder = 'Escreve, fala 🎤 ou cola a SMS…'; const t = (final || $('#txt').value).trim(); if (t) { $('#txt').value = ''; enviar(t); } };
+  S.ouvindo = r; r.start();
 }
 function desenharChat() {
   const m = $('#msgs'); if (!m) return;
@@ -1178,6 +1199,7 @@ function desenharChat() {
   m.innerHTML = lista.map((x) => `<div class="msg ${x.de}">${formatarMsg(x.t)}</div>`).join('');
   const ult = lista[lista.length - 1];
   if (ult && ult.confirmar) $('#chips').innerHTML = '<button class="sim">✅ SIM</button><button class="nao">❌ NÃO</button>';
+  if (ult && ult.sms) { $('#chips').innerHTML = '<button class="sim" id="ch-sms">📩 Registar esta SMS</button>'; $('#ch-sms').onclick = () => modalSms(ult.sms); }
   $$('#chips .sim, #chips .nao').forEach((b) => (b.onclick = () => enviar(b.classList.contains('sim') ? 'sim' : 'não')));
   m.scrollTop = m.scrollHeight;
 }
@@ -1186,11 +1208,133 @@ async function enviar(texto) {
   const p = document.createElement('div'); p.className = 'msg ia pensando'; p.textContent = 'A pensar…'; $('#msgs').appendChild(p);
   try {
     const r = await api('mensagem', { texto }, true);
-    S.chat.push({ de: 'ia', t: r.resposta, confirmar: r.acao === 'confirmar' });
+    S.chat.push({ de: 'ia', t: r.resposta, confirmar: r.acao === 'confirmar', sms: r.acao === 'sms' && r.dados && !r.dados.jaRegistada ? r.dados.texto : undefined });
     if (['registado', 'apagado'].includes(r.acao)) invalidar();
   } catch (e) { S.chat.push({ de: 'ia', t: '❌ ' + e.message }); }
   S.chat = S.chat.slice(-60); if (!S.demo) LS.set('chat_' + S.loja, S.chat);
   if (S.aba === 'assistente') viewAssistente();
+}
+
+/* ====================== Conferir o dinheiro ====================== */
+function irConferir() { fecharFolha(); S.sub.mais = 'conferir'; ir('mais'); }
+async function subConferir(alvo) {
+  const r = await api('conferencias');
+  const usadas = r.contas.filter((c) => c.usada);
+  const outras = r.contas.filter((c) => !c.usada);
+  const cartaoConta = (c) => `<li class="item clicavel" data-cf="${esc(c.conta)}">
+      <div class="ico">${c.atrasada ? '🔍' : c.ultima && Math.abs(c.ultima.diferenca) < 0.01 ? '✅' : '🟡'}</div>
+      <div class="info"><b>${esc(c.conta)}</b><small>${c.ultima ? 'conferida ' + esc(dataRel(c.ultima.data)) + (Math.abs(c.ultima.diferenca) >= 0.01 ? ' · diferença ' + mt(c.ultima.diferenca) + (c.ultima.acertada ? ' (acertada)' : '') : ' · batia certo') : 'nunca conferida'}</small></div>
+      <div class="val">${mt(c.saldo)}<br><small>na app</small></div></li>`;
+  alvo.innerHTML = `<div class="alerta medio" style="margin-bottom:10px">🔍 Conta o dinheiro <b>de verdade</b> (abre o M-Pesa, o banco, conta a carteira) e escreve aqui. A app compara com o que está registado. Faz isto pelo menos a cada ${r.dias} dias.</div>
+    <div class="cartao"><ul class="lista">${usadas.map(cartaoConta).join('') || '<li class="vazio">Ainda não há movimentos nas contas.</li>'}</ul></div>
+    ${outras.length ? `<details class="cartao"><summary>Outras contas (${outras.length})</summary><ul class="lista">${outras.map(cartaoConta).join('')}</ul></details>` : ''}
+    <div class="secao-titulo"><h3>Conferências anteriores</h3></div>
+    <div class="cartao">${r.historico.length ? `<table class="tabela"><tr><th>Data</th><th>Conta</th><th class="n">Real</th><th class="n">Diferença</th></tr>${r.historico.map((h) => `<tr><td>${esc(dataPT(h.data))}</td><td>${esc(h.conta)}</td><td class="n">${mt(h.saldoReal)}</td><td class="n" style="color:${Math.abs(h.diferenca) < 0.01 ? 'var(--verde)' : 'var(--vermelho)'}">${Math.abs(h.diferenca) < 0.01 ? '✅' : mt(h.diferenca)}${h.acerto ? '<br><small>acertada</small>' : ''}</td></tr>`).join('')}</table>` : '<div class="vazio">Ainda não conferiste nenhuma conta.</div>'}</div>`;
+  $$('[data-cf]', alvo).forEach((li) => (li.onclick = () => modalConferir(r.contas.find((c) => c.conta === li.dataset.cf), () => subConferir(alvo))));
+}
+function modalConferir(c, depois) {
+  folha(`<h3>🔍 Conferir ${esc(c.conta)}</h3>
+    <div class="kpis" style="margin:0 0 14px"><div class="kpi"><span>Na app</span><b>${mt(c.saldo)}</b></div><div class="kpi"><span>De verdade</span><b id="cf-real-v">—</b></div></div>
+    <label class="campo"><span>Quanto tens de verdade em ${esc(c.conta)}? ${/pesa|mola|kesh/i.test(c.conta) ? '(vê o saldo no menu do ' + esc(c.conta) + ' ou na última SMS)' : /banco/i.test(c.conta) ? '(vê na app do banco)' : '(conta as notas e moedas)'}</span><input id="cf-v" inputmode="decimal" placeholder="0,00" autofocus></label>
+    <div id="cf-res"></div>
+    <label class="campo"><span>Nota (opcional)</span><input id="cf-n" placeholder="Ex.: contei ao fim do dia"></label>
+    <div class="grupo-btn"><button class="btn dourado" id="cf-ok">Guardar conferência</button></div>
+    <div id="cf-acerto"></div>`, (f) => {
+    const calc = () => {
+      const txt = $('#cf-v', f).value.trim(); const real = num(txt); const dif = Math.round((real - c.saldo) * 100) / 100;
+      $('#cf-real-v', f).textContent = txt ? mt(real) : '—';
+      if (!txt) { $('#cf-res', f).innerHTML = ''; $('#cf-acerto', f).innerHTML = ''; return; }
+      $('#cf-res', f).innerHTML = Math.abs(dif) < 0.01 ? '<div class="alerta" style="background:#E9F7EE;color:#1E6B3A">✅ Bate certo! Está tudo registado.</div>'
+        : `<div class="alerta alto">${dif > 0 ? '⬆️ Tens <b>' + mt(dif) + ' a mais</b> do que a app. Talvez falte registar uma venda ou uma entrada.' : '⬇️ Tens <b>' + mt(-dif) + ' a menos</b> do que a app. Talvez falte registar uma despesa, uma taxa ou um levantamento.'}<br><small>O melhor é procurar e registar o que falta. Se não encontrares, podes acertar a app.</small></div>`;
+      $('#cf-acerto', f).innerHTML = Math.abs(dif) < 0.01 ? '' : `<button class="btn contorno" id="cf-ac" style="margin-top:8px">Guardar e acertar a app para ${mt(real)}</button><p style="font-size:12px;color:var(--texto-2)">${dif < 0 ? 'A falta conta como despesa ("Falta na conferência").' : 'A sobra entra como "Sobra na conferência" (não conta como lucro).'}</p>`;
+      if ($('#cf-ac', f)) $('#cf-ac', f).onclick = () => guardar(true);
+    };
+    const guardar = async (acertar) => {
+      if (!$('#cf-v', f).value.trim()) { toast('Escreve quanto tens de verdade.', true); return; }
+      try {
+        const r = await api('conferir', { conta: c.conta, saldoReal: num($('#cf-v', f).value), notas: $('#cf-n', f).value, acertar });
+        fecharFolha(); invalidar();
+        toast(r.certo ? '✅ ' + c.conta + ' bate certo.' : r.acertado ? 'Conferência guardada e app acertada.' : 'Conferência guardada. Diferença: ' + mt(r.diferenca));
+        if (depois) depois();
+      } catch (e) { toast(e.message, true); }
+    };
+    $('#cf-v', f).oninput = calc;
+    $('#cf-ok', f).onclick = () => guardar(false);
+  });
+}
+
+/* ====================== SMS do M-Pesa / e-Mola ====================== */
+async function modalSms(texto) {
+  const podeColar = navigator.clipboard && navigator.clipboard.readText;
+  folha(`<h3>📩 Registar pela SMS</h3>
+    <p style="margin-top:-6px;color:var(--texto-2);font-size:13px">Copia a SMS do M-Pesa, e-Mola, mKesh ou do banco e cola aqui. A app lê o valor, a pessoa, a taxa e o saldo. <b>Nada é registado sem escolheres.</b></p>
+    <label class="campo"><span>Texto da SMS</span><textarea id="sm-t" rows="4" placeholder="Confirmado ABC123. Recebeste 1,500.00MT de …">${esc(texto || '')}</textarea></label>
+    <div class="grupo-btn">${podeColar ? '<button class="btn contorno" id="sm-colar">📋 Colar</button>' : ''}<button class="btn dourado" id="sm-ler">Ler SMS</button></div>
+    <div id="sm-r"></div>`, (f) => {
+    const ler = async () => {
+      const t = $('#sm-t', f).value.trim(); if (!t) { toast('Cola o texto da SMS.', true); return; }
+      try { mostrarSms(f, t, await api('lerSms', { texto: t })); } catch (e) { toast(e.message, true); }
+    };
+    if ($('#sm-colar', f)) $('#sm-colar', f).onclick = async () => { try { $('#sm-t', f).value = await navigator.clipboard.readText(); ler(); } catch (e) { toast('Não consegui colar: carrega na caixa e escolhe Colar.', true); } };
+    $('#sm-ler', f).onclick = ler;
+    if (texto) ler();
+  });
+}
+function mostrarSms(f, texto, s) {
+  const alvo = $('#sm-r', f);
+  if (!s.ok) { alvo.innerHTML = `<div class="alerta alto">🤔 ${esc(s.erro)}</div>`; return; }
+  const entrou = s.tipo === 'ENTRADA';
+  const catsD = ((S.painel && S.painel.categorias) || []).filter((c) => c.grupo === 'DESPESA');
+  const catsE = ((S.painel && S.painel.categorias) || []).filter((c) => c.tipo === 'ENTRADA' && !['Vendas', 'Recebimento de fiado', 'Sobra na conferência'].includes(c.nome));
+  alvo.innerHTML = `<div class="cartao sms-lida">
+      <div class="linha-flex"><span>${entrou ? '📥 Entrou' : '📤 Saiu'}${s.pessoa ? (entrou ? ' de ' : ' para ') + '<b>' + esc(s.pessoa) + '</b>' : ''}</span><b class="num" style="font-size:20px;color:${entrou ? 'var(--verde)' : 'var(--vermelho)'}">${mt(s.valor)}</b></div>
+      <small>${esc(s.conta || 'conta?')} · ${esc(dataPT(s.data))}${s.referencia ? ' · ref ' + esc(s.referencia) : ''}${s.taxa ? ' · taxa ' + mt(s.taxa) + ' (registada como despesa)' : ''}</small>
+      ${s.saldo !== null && s.saldo !== undefined ? `<small>Saldo na SMS: <b>${mt(s.saldo)}</b>${s.saldoApp !== null && s.saldoApp !== undefined ? ' · na app agora: ' + mt(s.saldoApp) : ''}</small>` : ''}
+    </div>
+    ${s.jaRegistada ? '<div class="alerta alto">⚠️ Esta SMS já foi registada. Se registares de novo fica duplicado.</div>' : ''}
+    ${!s.conta ? `<label class="campo"><span>De que conta é?</span><select id="sm-conta">${opcoesContas('M-Pesa')}</select></label>` : ''}
+    <h4 style="margin:14px 0 6px">O que é esta operação?</h4>
+    <div class="opcoes-sms">${s.sugestoes.map((o, i) => `<button class="btn ${i === 0 ? 'dourado' : 'contorno'}" data-op="${i}">${esc(o.titulo)}</button>`).join('')}</div>
+    <div id="sm-extra"></div>`;
+  $$('[data-op]', alvo).forEach((b) => (b.onclick = () => {
+    const o = s.sugestoes[Number(b.dataset.op)];
+    const conta = $('#sm-conta', f) ? $('#sm-conta', f).value : s.conta;
+    if (o.como === 'venda') { modalVenda({ sms: Object.assign({}, s, { conta }) }); return; }
+    const extra = $('#sm-extra', f);
+    const enviarSms = async (d) => {
+      const dados = Object.assign({ texto, como: o.como, conta, pessoa: o.pessoa }, d);
+      try {
+        let r;
+        try { r = await api('registarSms', dados); }
+        catch (e) { if (!e.duplicado) throw e; if (!(await confirmar(e.message + ' Registar mesmo assim?', 'Registar'))) return; r = await api('registarSms', Object.assign(dados, { forcar: true })); }
+        invalidar(); smsFeita(r);
+      } catch (e) { toast(e.message, true); }
+    };
+    if (o.como === 'despesa' && !o.categoria) {
+      extra.innerHTML = `<label class="campo"><span>Categoria da despesa</span><select id="sm-cat">${catsD.map((c) => `<option value="${esc(c.nome)}">${esc(c.icone + ' ' + c.nome)}</option>`).join('')}</select></label>
+        <label class="campo"><span>Descrição (opcional)</span><input id="sm-ds" placeholder="Ex.: anúncio TikTok"></label><button class="btn dourado" id="sm-ok">Registar despesa</button>`;
+      $('#sm-ok', f).onclick = () => enviarSms({ categoria: $('#sm-cat', f).value, descricao: $('#sm-ds', f).value });
+    } else if (o.como === 'entrada') {
+      extra.innerHTML = `<label class="campo"><span>Tipo de entrada</span><select id="sm-cat">${catsE.map((c) => `<option value="${esc(c.nome)}">${esc(c.icone + ' ' + c.nome)}</option>`).join('')}</select></label>
+        <label class="campo"><span>Descrição (opcional)</span><input id="sm-ds"></label><button class="btn dourado" id="sm-ok">Registar entrada</button>`;
+      $('#sm-ok', f).onclick = () => enviarSms({ categoria: $('#sm-cat', f).value, descricao: $('#sm-ds', f).value });
+    } else if (o.como === 'transferencia') {
+      extra.innerHTML = `<label class="campo"><span>${entrou ? 'Veio de que conta tua?' : 'Para que conta tua?'}</span><select id="sm-dest">${opcoesContas(s.subtipo === 'levantamento' ? 'Carteira' : 'Banco')}</select></label><button class="btn dourado" id="sm-ok">Registar transferência</button>`;
+      $('#sm-ok', f).onclick = () => enviarSms({ contaDestino: $('#sm-dest', f).value });
+    } else enviarSms({ categoria: o.categoria });
+  }));
+}
+function smsFeita(r) {
+  const bate = r.bate === true, temSaldo = r.saldoSms !== null && r.saldoSms !== undefined;
+  folha(`<div style="text-align:center"><div style="font-size:46px">✅</div><h3>SMS registada</h3>
+    <p style="color:var(--texto-2);margin:0 0 6px">${mt(r.valor)} · ${esc(r.conta)}${r.taxa ? ' · taxa ' + mt(r.taxa) : ''}</p></div>
+    ${temSaldo ? (bate ? `<div class="alerta" style="background:#E9F7EE;color:#1E6B3A">✅ O saldo da SMS (${mt(r.saldoSms)}) bate com a app.</div>`
+      : `<div class="alerta alto">🔍 Saldo na SMS: <b>${mt(r.saldoSms)}</b> · na app: <b>${mt(r.saldoApp)}</b>. Falta registar alguma coisa no ${esc(r.conta)}?</div><button class="btn contorno" id="sf-conf">🔍 Conferir ${esc(r.conta)}</button>`) : ''}
+    <div class="grupo-btn" style="margin-top:12px"><button class="btn dourado" id="sf-outra">📩 Outra SMS</button><button class="btn contorno" id="sf-fim">Fechar</button></div>`, (f) => {
+    $('#sf-outra', f).onclick = () => modalSms();
+    $('#sf-fim', f).onclick = () => { fecharFolha(); ir(S.aba); };
+    if ($('#sf-conf', f)) $('#sf-conf', f).onclick = async () => { const est = await api('conferencias'); modalConferir(est.contas.find((c) => c.conta === r.conta)); setTimeout(() => { const i = $('#cf-v'); if (i) { i.value = String(r.saldoSms); i.dispatchEvent(new Event('input')); } }, 50); };
+  });
 }
 
 /* =========================== Mais =========================== */
@@ -1199,15 +1343,15 @@ function viewMais() {
   const sub = S.sub.mais;
   if (sub) { const voltar = `<button class="btn contorno pequeno" id="voltar" style="margin-bottom:12px">‹ Voltar</button>`;
     c.innerHTML = voltar + '<div id="sub"></div>'; $('#voltar').onclick = () => { S.sub.mais = ''; viewMais(); };
-    ({ relatorios: subRelatorios, caixa: subCaixa, contas: subContas, loja: subLoja, exportar: subExportar, backups: subBackups, seguranca: subSeguranca, config: subConfig })[sub]($('#sub')).catch((e) => toast(e.message, true));
+    ({ conferir: subConferir, relatorios: subRelatorios, caixa: subCaixa, contas: subContas, loja: subLoja, exportar: subExportar, backups: subBackups, seguranca: subSeguranca, config: subConfig })[sub]($('#sub')).catch((e) => toast(e.message, true));
     return; }
-  const itens = [['relatorios', '📈', 'Relatórios', 'Lucro por mês e por produto, despesas, fluxo de caixa'], ['caixa', '🏦', 'Dinheiro (caixa)', 'Todas as entradas e saídas'],
+  const itens = [['conferir', '🔍', 'Conferir contas', 'O dinheiro real bate com o que está registado?'], ['relatorios', '📈', 'Relatórios', 'Lucro por mês e por produto, despesas, fluxo de caixa'], ['caixa', '🏦', 'Dinheiro (caixa)', 'Todas as entradas e saídas'],
     ['contas', '💳', 'Contas', 'M-Pesa, e-Mola, Banco… e saldos iniciais'], ['loja', '🏬', 'Dados da loja', 'Telefone, morada e nota do recibo'],
     ['exportar', '📤', 'Exportar', 'Vendas, caixa e produtos em CSV (Excel)'], ['backups', '☁️', 'Cópias de segurança', 'Backups diários no teu Google Drive'],
     ['seguranca', '🔒', 'Segurança', 'Senha da loja e registo de atividade'], ['config', '⚙️', 'Configurações', 'Assistente, alertas, reserva de anúncios']];
   c.innerHTML = `<div class="cartao menu-mais"><ul class="lista">${itens.map(([k, i, n, d]) => `<li class="item" data-m="${k}"><div class="ico">${i}</div><div class="info"><b>${n}</b><small>${d}</small></div><div class="seta">›</div></li>`).join('')}</ul></div>
     <div class="grupo-btn"><button class="btn contorno" id="m-trocar">🏬 Trocar de loja</button><button class="btn contorno" id="m-sair" style="color:var(--vermelho)">Sair desta loja</button></div>
-    <p style="text-align:center;color:var(--texto-2);font-size:12px;margin-top:18px">PONTE DA RIQUEZA Negócios v1.1.0<br>Os teus dados ficam na tua folha Google, na tua conta.</p>`;
+    <p style="text-align:center;color:var(--texto-2);font-size:12px;margin-top:18px">PONTE DA RIQUEZA Negócios v1.4.0<br>Os teus dados ficam na tua folha Google, na tua conta.</p>`;
   $$('[data-m]', c).forEach((li) => (li.onclick = () => { S.sub.mais = li.dataset.m; viewMais(); }));
   $('#m-trocar').onclick = trocarLoja;
   $('#m-sair').onclick = async () => { if (await confirmar('Sair da loja ' + S.loja + ' neste telemóvel?', 'Sair')) sair(); };
